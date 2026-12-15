@@ -61,7 +61,7 @@ const TIME_RANGE_OPTIONS: { value: TimeRange; label: string }[] = [
 const topFailedRules = [
   { ruleName: 'On time — Phân vùng sẵn sàng đúng giờ', dimension: 'timeliness' as QualityDimension, failCount: 11, tables: 6 },
   { ruleName: 'Fill rate — Tỷ lệ điền tối thiểu', dimension: 'completeness' as QualityDimension, failCount: 8, tables: 3 },
-  { ruleName: 'Format regex — Số thuê bao 84xxxxxxxxx', dimension: 'validity' as QualityDimension, failCount: 6, tables: 1 },
+  { ruleName: 'Format regex — Số thuê bao mã hoá SHA-256', dimension: 'validity' as QualityDimension, failCount: 6, tables: 1 },
   { ruleName: 'Custom expression — final_amount khớp công thức', dimension: 'consistency' as QualityDimension, failCount: 5, tables: 1 },
   { ruleName: 'Format regex — Số giấy tờ 9/12 chữ số', dimension: 'validity' as QualityDimension, failCount: 4, tables: 1 },
   { ruleName: 'Reconciliation — Đối soát tổng với nguồn', dimension: 'accuracy' as QualityDimension, failCount: 3, tables: 2 },

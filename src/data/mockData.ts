@@ -61,19 +61,19 @@ interface SrcDef {
 const SOURCE_DEFS: SrcDef[] = [
   { id: 'ds-002', name: 'L2_VTM_CUSTOMER', layer: 'L2', owner: OWNER.DUC_ANH, team: TEAM.BDA_KH, category: 'Khách hàng',
     desc: 'Hồ sơ khách hàng Viettel Money (ảnh chụp mới nhất): định danh, giấy tờ, trạng thái tài khoản, nguồn tiền, thiết bị',
-    partition: 'none', mode: 'overwrite', readyBy: '07:00', created: 585, s: scores(92, 94, 95, 99, 92, 98), profiledAt: at(0, '07:24') },
+    partition: 'none', mode: 'overwrite', readyBy: '07:00', created: 585, s: scores(89, 91, 94, 99, 88, 97), profiledAt: at(0, '07:24') },
   { id: 'ds-001', name: 'L2_VTM_TRANSACTION_GROUP_V02', layer: 'L2', owner: OWNER.HA, team: TEAM.BDA_TT, category: 'Giao dịch',
     desc: 'Giao dịch Viettel Money hợp nhất từ các cổng BCCS, SPI, KPP, ETC, CDCN; mỗi dòng là một giao dịch kèm dịch vụ, nguồn tiền, phí, voucher và cây kênh 4 cấp',
-    partition: 'daily', mode: 'append', readyBy: '06:30', created: 612, s: scores(98, 96, 95, 99, 94, 97), profiledAt: at(0, '06:52') },
+    partition: 'daily', mode: 'append', readyBy: '06:30', created: 612, s: scores(96, 93, 91, 99, 92, 95), profiledAt: at(0, '06:52') },
   { id: 'ds-003', name: 'L2_VTM_CUSTOMER_HISTORY_UPDATE', layer: 'L2', owner: OWNER.DUC_ANH, team: TEAM.BDA_KH, category: 'Khách hàng',
     desc: 'Lịch sử thay đổi thông tin khách hàng theo ngày (đổi trạng thái, cấp độ, giấy tờ, kênh phát triển)',
     partition: 'daily', mode: 'append', readyBy: '07:30', created: 540, s: scores(97, 96, 94, 98, 95, 96), profiledAt: at(0, '07:41') },
   { id: 'ds-004', name: 'L2_VTM_LATCHED_CHANNEL', layer: 'L2', owner: OWNER.DUC_ANH, team: TEAM.BDA_KH, category: 'Khách hàng',
     desc: 'Kênh chốt phát triển khách hàng: AppsFlyer, giới thiệu, bán chéo, kênh online/offline và cây kênh 4 cấp',
-    partition: 'daily', mode: 'overwrite', readyBy: '08:00', created: 498, s: scores(94, 95, 93, 99, 91, 92), profiledAt: at(0, '08:17') },
+    partition: 'daily', mode: 'overwrite', readyBy: '08:00', created: 498, s: scores(88, 93, 90, 99, 86, 84), profiledAt: at(0, '08:17') },
   { id: 'ds-005', name: 'L1_BANKPLUS_VIETTELPAY_CUSTOMER', layer: 'L1', owner: OWNER.NAM, team: TEAM.DE, category: 'Nguồn BankPlus',
     desc: 'Bảng khách hàng ví đồng bộ nguyên trạng từ hệ thống BankPlus (thuê bao, tài khoản, giấy tờ, cửa hàng, nhân viên phát triển)',
-    partition: 'none', mode: 'overwrite', readyBy: '05:00', created: 702, s: scores(90, 93, 92, 99, 90, 96), profiledAt: at(0, '05:38') },
+    partition: 'none', mode: 'overwrite', readyBy: '05:00', created: 702, s: scores(84, 89, 86, 99, 83, 93), profiledAt: at(0, '05:38') },
   { id: 'ds-006', name: 'L1_BANKPLUS_CUST_MOBILE', layer: 'L1', owner: OWNER.NAM, team: TEAM.DE, category: 'Nguồn BankPlus',
     desc: 'Thuê bao gắn với tài khoản ví trên BankPlus: trạng thái thuê bao, PIN, cấp độ, kênh đăng ký',
     partition: 'none', mode: 'overwrite', readyBy: '05:00', created: 702, s: scores(95, 95, 94, 99, 93, 96), profiledAt: at(0, '05:31') },
@@ -82,7 +82,7 @@ const SOURCE_DEFS: SrcDef[] = [
     partition: 'none', mode: 'overwrite', readyBy: '05:00', created: 702, s: scores(98, 97, 97, 99, 96, 98), profiledAt: at(0, '05:22') },
   { id: 'ds-008', name: 'L1_BANKPLUS_MOBILE_MONEY_SRC', layer: 'L1', owner: OWNER.NAM, team: TEAM.DE, category: 'Nguồn BankPlus',
     desc: 'Nguồn tiền Mobile Money gắn với thuê bao: tài khoản, thẻ, hạn mức, trạng thái nguồn',
-    partition: 'none', mode: 'overwrite', readyBy: '05:15', created: 655, s: scores(95, 94, 93, 99, 92, 96), profiledAt: at(0, '05:44') },
+    partition: 'none', mode: 'overwrite', readyBy: '05:15', created: 655, s: scores(93, 90, 92, 99, 89, 96), profiledAt: at(0, '05:44') },
   { id: 'ds-009', name: 'L1_BANKPLUS_LINK_BANK_TOKEN', layer: 'L1', owner: OWNER.NAM, team: TEAM.DE, category: 'Nguồn BankPlus',
     desc: 'Token liên kết tài khoản ngân hàng với ví (ngày cấp, hạn token, ngân hàng nguồn tiền)',
     partition: 'none', mode: 'overwrite', readyBy: '05:15', created: 655, s: scores(97, 96, 95, 100, 94, 97), profiledAt: at(0, '05:47') },
@@ -94,13 +94,13 @@ const SOURCE_DEFS: SrcDef[] = [
     partition: 'none', mode: 'overwrite', readyBy: '05:15', created: 655, s: scores(98, 97, 96, 100, 95, 97), profiledAt: at(0, '05:50') },
   { id: 'ds-012', name: 'L1_BCCS_TRANS_GW', layer: 'L1', owner: OWNER.HA, team: TEAM.BDA_TT, category: 'Nguồn cổng giao dịch',
     desc: 'Log giao dịch qua cổng BCCS (nạp, rút, chuyển, tiết kiệm) theo ngày',
-    partition: 'daily', mode: 'append', readyBy: '05:30', created: 690, s: scores(96, 94, 93, 99, 92, 95), profiledAt: at(0, '05:58') },
+    partition: 'daily', mode: 'append', readyBy: '05:30', created: 690, s: scores(94, 93, 90, 99, 88, 95), profiledAt: at(0, '05:58') },
   { id: 'ds-013', name: 'L1_BCCS_TRANS_GW1', layer: 'L1', owner: OWNER.HA, team: TEAM.BDA_TT, category: 'Nguồn cổng giao dịch',
     desc: 'Log giao dịch cổng BCCS cụm 2 (cùng cấu trúc L1_BCCS_TRANS_GW, không có REQUEST_CONTENT/RESPONSE_CONTENT)',
-    partition: 'daily', mode: 'append', readyBy: '05:30', created: 420, s: scores(94, 93, 91, 98, 91, 90), profiledAt: at(0, '06:41') },
+    partition: 'daily', mode: 'append', readyBy: '05:30', created: 420, s: scores(88, 92, 90, 98, 86, 81), profiledAt: at(0, '06:41') },
   { id: 'ds-014', name: 'L1_KPP_TRANS_GW_BCCS', layer: 'L1', owner: OWNER.HA, team: TEAM.BDA_TT, category: 'Nguồn cổng giao dịch',
     desc: 'Giao dịch kênh phân phối (KPP) đẩy sang BCCS: bán hàng, chiết khấu, xuất hoá đơn',
-    partition: 'daily', mode: 'append', readyBy: '05:30', created: 610, s: scores(95, 94, 93, 99, 92, 96), profiledAt: at(0, '06:03') },
+    partition: 'daily', mode: 'append', readyBy: '05:30', created: 610, s: scores(91, 87, 89, 98, 88, 94), profiledAt: at(0, '06:03') },
   { id: 'ds-015', name: 'L1_SPI_OCS_TRANS_GW', layer: 'L1', owner: OWNER.HA, team: TEAM.BDA_TT, category: 'Nguồn cổng giao dịch',
     desc: 'Giao dịch nạp, trừ tiền tài khoản viễn thông qua cổng SPI - OCS',
     partition: 'daily', mode: 'append', readyBy: '05:30', created: 640, s: scores(97, 96, 95, 99, 94, 97), profiledAt: at(0, '06:05') },
@@ -139,7 +139,7 @@ const REPORTS_AND_KPIS: DataSource[] = [
     id: 'ds-019', name: 'RPT_VTM_KH_MOI_NGAY', tableName: 'RPT_VTM_KH_MOI_NGAY', type: 'sql', schema: 'bi_business_zone',
     description: 'PYC_32107 - Báo cáo khách hàng mở mới, định danh thành công theo ngày và kênh chốt',
     status: 'active', owner: OWNER.DUC_ANH, team: TEAM.BDA_KH, category: 'Báo cáo ngày',
-    rowCount: 2214, lastProfiled: at(0, '08:34'), ...scores(95, 95, 94, 99, 93, 96),
+    rowCount: 2214, lastProfiled: at(0, '08:34'), ...scores(95, 94, 92, 99, 87, 96),
     createdAt: at(214, '09:30'), updatedAt: at(0, '08:34'), moduleType: 'report', sourceTableIds: ['ds-002', 'ds-004'],
     dataRequiredByTime: '08:30', syncSource: 'sqlwf', partitionBy: 'daily', mode: 'overwrite', area: 'bi_business_zone', hdfsLayer: 'L6',
     columns: ['NGAY_BC', 'LATCHED_CHANNEL', 'KENH_CAP_1', 'KENH_CAP_2', 'SL_KH_MO_MOI', 'SL_KH_DINH_DANH', 'SL_KH_LIEN_KET_NH', 'PARTITION_DATE'],
@@ -148,7 +148,7 @@ const REPORTS_AND_KPIS: DataSource[] = [
     id: 'ds-020', name: 'RPT_DOI_SOAT_BCCS_GW_NGAY', tableName: 'RPT_DOI_SOAT_BCCS_GW_NGAY', type: 'sql', schema: 'bi_business_zone',
     description: 'PYC_30955 - Đối soát số lượng, giá trị giao dịch giữa cổng BCCS (2 cụm) và bảng giao dịch hợp nhất L2',
     status: 'active', owner: OWNER.HA, team: TEAM.BDA_TT, category: 'Đối soát',
-    rowCount: 186, lastProfiled: at(0, '09:12'), ...scores(96, 95, 94, 99, 96, 93),
+    rowCount: 186, lastProfiled: at(0, '09:12'), ...scores(95, 94, 92, 99, 90, 89),
     createdAt: at(301, '16:20'), updatedAt: at(0, '09:12'), moduleType: 'report', sourceTableIds: ['ds-012', 'ds-013', 'ds-001'],
     dataRequiredByTime: '09:00', syncSource: 'sqlwf', partitionBy: 'daily', mode: 'overwrite', area: 'bi_business_zone', hdfsLayer: 'L6',
     columns: ['NGAY_DOI_SOAT', 'PROCESS_CODE', 'SL_GD_GW', 'TONG_TIEN_GW', 'SL_GD_L2', 'TONG_TIEN_L2', 'CHENH_LECH_SL', 'CHENH_LECH_TIEN', 'PARTITION_DATE'],
@@ -246,7 +246,7 @@ export const mockRules: QualityRule[] = [
   rule(TX, 'completeness', 'TXG - Số dòng phân vùng trong ngưỡng', 'Mỗi PARTITION_DATE phải có từ 7 triệu đến 15 triệu giao dịch', { metricType: 'row_count', minRows: 7000000, maxRows: 15000000 }, 100, 100, 95, OWNER.HA),
   rule(TX, 'completeness', 'TXG - Biến động số dòng so với 7 ngày ≤ 25%', 'Số dòng phân vùng mới không lệch quá 25% so với trung bình 7 phân vùng trước', { metricType: 'volume_change', timeColumn: 'PARTITION_DATE', lookbackPeriod: 7, maxChangePct: 25 }, 97.6, 95, 85, OWNER.HA),
   rule(TX, 'completeness', 'TXG - Đủ phân vùng 30 ngày liên tục', 'Không thiếu PARTITION_DATE nào trong 30 ngày gần nhất', { metricType: 'time_coverage', timeColumn: 'PARTITION_DATE', granularity: 'day', coverageDays: 30, minCoveragePct: 100 }, 100, 100, 96, OWNER.HA),
-  rule(TX, 'validity', 'TXG - msisdn đúng định dạng 84xxxxxxxxx', 'Số thuê bao lưu dạng quốc tế 84 + 9 chữ số, đầu số 3/5/7/8/9', { metricType: 'format_regex', column: 'msisdn', pattern: '^84[35789][0-9]{8}$' }, 99.12, 99.5, 98, OWNER.HUY),
+  rule(TX, 'validity', 'TXG - msisdn đúng định dạng mã hoá SHA-256', 'Số thuê bao lưu dạng mã hoá SHA-256: chuỗi 64 ký tự hex chữ thường', { metricType: 'format_regex', column: 'msisdn', pattern: '^[0-9a-f]{64}$' }, 99.12, 99.5, 98, OWNER.HUY),
   rule(TX, 'validity', 'TXG - trans_status thuộc danh mục', 'Trạng thái giao dịch chỉ nhận 0 (khởi tạo), 1 (thành công), 2 (thất bại), 3 (chờ xử lý), 4 (đã hoàn)', { metricType: 'allowed_values', column: 'trans_status', allowedValues: ['0', '1', '2', '3', '4'] }, 100, 99.9, 99, OWNER.HA),
   rule(TX, 'validity', 'TXG - money_flow thuộc danh mục', 'Chiều dòng tiền chỉ nhận IN, OUT, INTERNAL', { metricType: 'allowed_values', column: 'money_flow', allowedValues: ['IN', 'OUT', 'INTERNAL'] }, 100, 99.9, 99, OWNER.HA),
   rule(TX, 'validity', 'TXG - currency_unit = VND', 'Ví Viettel Money chỉ giao dịch VND', { metricType: 'allowed_values', column: 'currency_unit', allowedValues: ['VND'] }, 100, 100, 99.9, OWNER.HA),
@@ -369,7 +369,7 @@ export const mockRuleTemplates: RuleTemplate[] = [
   { id: 'tmpl-004', name: 'Số dòng phân vùng trong ngưỡng', dimension: 'completeness', description: 'Số dòng của PARTITION_DATE mới nằm trong khoảng [min, max]', category: 'Volume', usageCount: 8, metricConfig: { metricType: 'row_count', minRows: 0, maxRows: 0 }, threshold: { warning: 100, critical: 95 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
   { id: 'tmpl-005', name: 'Đủ phân vùng liên tục', dimension: 'completeness', description: 'Không thiếu PARTITION_DATE trong N ngày gần nhất', category: 'Partition', usageCount: 5, metricConfig: { metricType: 'time_coverage', timeColumn: 'PARTITION_DATE', granularity: 'day', coverageDays: 30, minCoveragePct: 100 }, threshold: { warning: 100, critical: 96 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
   { id: 'tmpl-006', name: 'Định dạng email', dimension: 'validity', description: 'Email đúng định dạng user@domain', category: 'Format', usageCount: 2, metricConfig: { metricType: 'format_regex', column: '', pattern: '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$' }, threshold: { warning: 98, critical: 95 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
-  { id: 'tmpl-007', name: 'Định dạng số thuê bao 84xxxxxxxxx', dimension: 'validity', description: 'Số thuê bao lưu dạng quốc tế 84 + 9 chữ số', category: 'Format', usageCount: 6, metricConfig: { metricType: 'format_regex', column: '', pattern: '^84[35789][0-9]{8}$' }, threshold: { warning: 99.5, critical: 98 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
+  { id: 'tmpl-007', name: 'Định dạng số thuê bao mã hoá SHA-256', dimension: 'validity', description: 'Số thuê bao lưu dạng mã hoá SHA-256, 64 ký tự hex', category: 'Format', usageCount: 6, metricConfig: { metricType: 'format_regex', column: '', pattern: '^[0-9a-f]{64}$' }, threshold: { warning: 99.5, critical: 98 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
   { id: 'tmpl-008', name: 'Giá trị thuộc danh mục', dimension: 'validity', description: 'Giá trị cột phải thuộc tập giá trị hợp lệ', category: 'Domain', usageCount: 12, metricConfig: { metricType: 'allowed_values', column: '', allowedValues: [] }, threshold: { warning: 99.5, critical: 99 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
   { id: 'tmpl-009', name: 'Số tiền trong khoảng hạn mức', dimension: 'validity', description: 'Giá trị số nằm trong [min, max]', category: 'Range', usageCount: 5, metricConfig: { metricType: 'value_range', column: '', minValue: 0, maxValue: 500000000 }, threshold: { warning: 99.9, critical: 99 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
   { id: 'tmpl-010', name: 'PARTITION_DATE dạng yyyyMMdd', dimension: 'validity', description: 'Khoá phân vùng là chuỗi 8 chữ số', category: 'Format', usageCount: 9, metricConfig: { metricType: 'format_regex', column: 'PARTITION_DATE', pattern: '^[0-9]{8}$' }, threshold: { warning: 100, critical: 99.9 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
@@ -393,7 +393,7 @@ export const mockColumnProfiles: ColumnProfileTemplate[] = [
   { id: 'cpf-003', name: 'Cột số tiền', description: 'Bắt buộc, trong hạn mức, trung bình hợp lý', columnKeywords: ['TRANS_AMOUNT', 'FINAL_AMOUNT', 'AMOUNT'], metricTemplateIds: ['tmpl-001', 'tmpl-009', 'tmpl-019'], usageCount: 7, createdAt: '2026-05-20T10:00:00', updatedAt: at(30, '11:00') },
   { id: 'cpf-004', name: 'Cột trạng thái', description: 'Bắt buộc, thuộc danh mục trạng thái', columnKeywords: ['TRANS_STATUS', 'MOBILE_STATUS', 'ACCOUNT_STATUS', 'STATUS'], metricTemplateIds: ['tmpl-001', 'tmpl-008'], usageCount: 10, createdAt: '2026-05-20T10:00:00', updatedAt: at(30, '11:00') },
   { id: 'cpf-005', name: 'Cột email', description: 'Đúng định dạng email', columnKeywords: ['EMAIL'], metricTemplateIds: ['tmpl-006'], usageCount: 2, createdAt: '2026-06-02T10:00:00', updatedAt: at(45, '11:00') },
-  { id: 'cpf-006', name: 'Cột số thuê bao', description: 'Định dạng 84xxxxxxxxx', columnKeywords: ['MSISDN', 'ISDN', 'CUST_MSISDN'], metricTemplateIds: ['tmpl-001', 'tmpl-007'], usageCount: 9, createdAt: '2026-06-02T10:00:00', updatedAt: at(45, '11:00') },
+  { id: 'cpf-006', name: 'Cột số thuê bao', description: 'Mã hoá SHA-256, 64 ký tự hex', columnKeywords: ['MSISDN', 'ISDN', 'CUST_MSISDN'], metricTemplateIds: ['tmpl-001', 'tmpl-007'], usageCount: 9, createdAt: '2026-06-02T10:00:00', updatedAt: at(45, '11:00') },
   { id: 'cpf-007', name: 'Cột khoá phân vùng', description: 'PARTITION_DATE dạng yyyyMMdd, đủ phân vùng', columnKeywords: ['PARTITION_DATE'], metricTemplateIds: ['tmpl-010', 'tmpl-005'], usageCount: 9, createdAt: '2026-05-12T10:00:00', updatedAt: at(30, '11:00') },
   { id: 'cpf-008', name: 'Cột mã định danh khách hàng', description: 'Bắt buộc, không trùng', columnKeywords: ['CUST_ID', 'MOBILE_ID', 'MONEY_SRC_ID', 'TOKEN_ID'], metricTemplateIds: ['tmpl-001', 'tmpl-016'], usageCount: 8, createdAt: '2026-05-12T10:00:00', updatedAt: at(30, '11:00') },
 ]
@@ -479,7 +479,7 @@ export const mockIssues: Issue[] = [
   },
   {
     id: 'iss-002', title: 'msisdn sai định dạng 0,88% - L2_VTM_TRANSACTION_GROUP_V02',
-    description: 'Khoảng 91.600 giao dịch mang msisdn dạng 0xxxxxxxxx hoặc thiếu đầu 84, chủ yếu từ cổng KPP.',
+    description: 'Khoảng 91.600 giao dịch có msisdn không đúng chuỗi mã hoá 64 ký tự hex (chưa qua bước mã hoá hoặc dính khoảng trắng), chủ yếu từ cổng KPP.',
     severity: 'low', status: 'assigned', tableId: TX, tableName: T[TX], dimension: 'validity', ruleId: R_MSISDN.id, ruleName: R_MSISDN.name,
     detectedAt: at(1, '06:50'), assignedTo: OWNER.HUY,
     timeline: [
@@ -661,9 +661,9 @@ export const mockDashboardStats: DashboardStats = {
   lastUpdated: at(0, '09:44'),
 }
 
-// Điểm trung bình toàn hệ thống 30 ngày (dao động 94 - 96,5; ngày 12 giảm do sự cố cổng SPI)
-const DAILY_SCORE = [95.1, 95.4, 94.9, 95.6, 95.8, 95.2, 95.0, 95.7, 96.1, 95.9, 95.5, 95.8, 96.0, 96.2, 95.6, 95.9, 96.3, 93.8, 95.1, 95.7, 96.0, 96.2, 95.8, 96.1, 95.4, 95.9, 96.2, 96.4, 96.1, 95.9]
-const DAILY_ISSUES = [5, 4, 6, 4, 3, 5, 6, 4, 3, 3, 4, 3, 3, 2, 4, 3, 2, 7, 5, 3, 3, 2, 3, 3, 4, 3, 2, 2, 3, 4]
+// Điểm trung bình toàn hệ thống 30 ngày. Ngày thứ 22 trước: GW1 trễ hạn; ngày thứ 12 trước: cổng SPI gián đoạn 2 giờ (iss-009), hôm sau chạy bù; 3 ngày trước: customer_code_vt thiếu (iss-001)
+const DAILY_SCORE = [93.4, 93.9, 92.8, 93.6, 94.1, 93.2, 92.9, 90.6, 92.7, 93.8, 93.5, 94.0, 94.3, 93.7, 93.1, 94.2, 94.6, 84.3, 89.8, 93.4, 94.0, 94.5, 93.9, 94.4, 93.6, 94.1, 91.2, 93.0, 94.3, 94.0]
+const DAILY_ISSUES = [5, 4, 6, 4, 3, 5, 6, 9, 5, 3, 4, 3, 3, 2, 4, 3, 2, 14, 8, 3, 3, 2, 3, 3, 4, 3, 7, 4, 3, 4]
 const TREND_SHIFT = mockDashboardStats.avgHealthScore - DAILY_SCORE[DAILY_SCORE.length - 1]
 export const mockTrendData = DAILY_SCORE.map((score, i) => ({
   date: new Date(at(29 - i)).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' }),
@@ -673,12 +673,12 @@ export const mockTrendData = DAILY_SCORE.map((score, i) => ({
 
 // Xu hướng theo chiều 12 tháng: cải thiện dần từ khi đưa vào giám sát
 const DIM_TREND: Record<QualityDimension, number[]> = {
-  completeness: [92, 92, 93, 93, 94, 94, 95, 95, 95, 96, 96, 96],
-  validity: [91, 92, 92, 93, 93, 94, 94, 95, 95, 95, 95, 95],
-  consistency: [90, 90, 91, 91, 92, 92, 93, 93, 94, 94, 94, 94],
-  uniqueness: [98, 98, 98, 99, 99, 99, 99, 99, 99, 99, 99, 99],
-  accuracy: [89, 90, 90, 91, 91, 92, 92, 93, 93, 93, 94, 93],
-  timeliness: [90, 91, 90, 92, 93, 92, 94, 94, 95, 94, 95, 95],
+  completeness: [86, 87, 89, 88, 90, 91, 90, 92, 93, 92, 93, 92],
+  validity: [87, 88, 88, 90, 89, 91, 92, 91, 93, 92, 93, 93],
+  consistency: [84, 85, 87, 86, 88, 89, 88, 90, 91, 90, 91, 92],
+  uniqueness: [97, 97, 98, 98, 98, 99, 98, 99, 99, 99, 99, 99],
+  accuracy: [83, 85, 84, 86, 87, 88, 87, 89, 90, 88, 90, 89],
+  timeliness: [82, 84, 86, 85, 88, 87, 89, 90, 91, 89, 92, 92],
 }
 export const mockDimensionTrend = Array.from({ length: 12 }, (_, i) => {
   const [y, m] = month(11 - i).split('-').map(Number)

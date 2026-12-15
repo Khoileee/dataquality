@@ -39,13 +39,22 @@ const DIMENSIONS: QualityDimension[] = [
 ]
 
 // Xu hướng 30 ngày dao động sát điểm hiện tại của bảng (tất định theo mã bảng)
+// Mức tụt điểm theo bảng: 22 ngày trước (GW1 trễ hạn), 12 ngày trước (cổng SPI gián đoạn 2 giờ), 3 ngày trước (customer_code_vt thiếu)
+const INCIDENT_DROP: Record<number, Record<string, number>> = {
+  22: { 'ds-013': 9, 'ds-012': 4, 'ds-001': 3, 'ds-020': 6 },
+  3: { 'ds-001': 4, 'ds-018': 2, 'ds-004': 2 },
+  12: { 'ds-015': 15, 'ds-001': 11, 'ds-018': 9, 'ds-021': 7, 'ds-022': 8, 'ds-004': 5, 'ds-020': 6 },
+}
+
 function buildTrend(id: string, current: number) {
   const seed = id.split('').reduce((a, c) => a + c.charCodeAt(0), 0)
   return Array.from({ length: 30 }, (_, i) => {
-    const wobble = i === 29 ? 0 : ((((seed * (i + 7)) % 11) - 5) * 0.25) + Math.sin((i + seed) * 0.5) * 0.6
+    const daysAgo = 29 - i
+    const wobble = i === 29 ? 0 : ((((seed * (i + 7)) % 11) - 5) * 0.45) + Math.sin((i + seed) * 0.5) * 1.1
+    const drop = (INCIDENT_DROP[daysAgo]?.[id] ?? (daysAgo === 12 ? 1.5 : 0)) + (daysAgo === 11 ? (INCIDENT_DROP[12][id] ?? 0) * 0.4 : 0)
     return {
-      date: new Date(Date.now() - (29 - i) * 86400000).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' }),
-      score: Math.round(Math.max(88, Math.min(100, current - 0.4 + wobble)) * 10) / 10,
+      date: new Date(Date.now() - daysAgo * 86400000).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' }),
+      score: Math.round(Math.max(78, Math.min(100, current - 0.6 + wobble - drop)) * 10) / 10,
     }
   })
 }

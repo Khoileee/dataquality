@@ -35,22 +35,22 @@ const EVENT_ICONS: Record<string, { icon: React.ElementType; color: string; bg: 
   resolved: { icon: CheckCircle, color: 'text-green-600', bg: 'bg-green-100' },
 }
 
-// Bản ghi mẫu vi phạm (đã che số thuê bao, số tài khoản)
+// Bản ghi mẫu vi phạm; số thuê bao lưu dạng mã hoá SHA-256, hiển thị rút gọn
 const SAMPLE_DATA: Record<string, { columns: string[]; rows: string[][] }> = {
   completeness: {
     columns: ['payment_id', 'PARTITION_SOURCE', 'service_code', 'msisdn', 'customer_code_vt'],
     rows: [
-      ['7519204417', 'ETC', 'ETC_TOLL', '8497***3018', 'NULL'],
-      ['7519388052', 'KPP', 'TOPUP_MOBILE', '8496***7724', 'NULL'],
-      ['7520016933', 'ETC', 'ETC_TOLL', '8498***0461', 'NULL'],
+      ['7519204417', 'ETC', 'ETC_TOLL', '3c99773fc4…94388d', 'NULL'],
+      ['7519388052', 'KPP', 'TOPUP_MOBILE', 'da5974a16b…31def4', 'NULL'],
+      ['7520016933', 'ETC', 'ETC_TOLL', '1e0c649012…d25744', 'NULL'],
     ]
   },
   validity: {
-    columns: ['payment_id', 'PARTITION_SOURCE', 'msisdn', 'LY_DO'],
+    columns: ['payment_id', 'PARTITION_SOURCE', 'msisdn', 'DO_DAI', 'LY_DO'],
     rows: [
-      ['7518877120', 'KPP', '0986***214', 'Thiếu đầu 84'],
-      ['7519012548', 'KPP', '84 98***6631', 'Có khoảng trắng'],
-      ['7520440871', 'BCCS', '8409***1752', 'Đầu số không hợp lệ'],
+      ['7518877120', 'KPP', '(chưa mã hoá — đã ẩn)', '11', 'Chưa qua bước mã hoá'],
+      ['7519012548', 'KPP', ' 7f41c0a9e2…b5d903', '65', 'Có khoảng trắng đầu chuỗi'],
+      ['7520440871', 'BCCS', '9B2E60D4F1…0A7C3E', '64', 'Có chữ in hoa trong chuỗi hex'],
     ]
   },
   consistency: {
@@ -100,7 +100,7 @@ export function IssueDetail() {
   const handleComment = () => {
     if (!comment.trim()) return
     setTimeline(prev => [...prev, {
-      id: `e-${Date.now()}`, type: 'comment', user: 'Nguyễn Văn Admin',
+      id: `e-${Date.now()}`, type: 'comment', user: 'Lương Đức Toàn',
       content: comment, timestamp: new Date().toISOString()
     }])
     setComment('')
@@ -110,10 +110,10 @@ export function IssueDetail() {
     const now = new Date().toISOString()
     const events: typeof timeline = []
     if (assignee !== baseIssue.assignedTo) {
-      events.push({ id: `e-${Date.now()}a`, type: 'assigned', user: 'Nguyễn Văn Admin', content: assignee ? `Gán cho ${assignee}` : 'Bỏ phân công', timestamp: now })
+      events.push({ id: `e-${Date.now()}a`, type: 'assigned', user: 'Lương Đức Toàn', content: assignee ? `Gán cho ${assignee}` : 'Bỏ phân công', timestamp: now })
     }
     if (status !== baseIssue.status) {
-      events.push({ id: `e-${Date.now()}s`, type: 'status_changed', user: 'Nguyễn Văn Admin', content: `Chuyển trạng thái sang "${status}"`, timestamp: now })
+      events.push({ id: `e-${Date.now()}s`, type: 'status_changed', user: 'Lương Đức Toàn', content: `Chuyển trạng thái sang "${status}"`, timestamp: now })
     }
     if (events.length > 0) setTimeline(prev => [...prev, ...events])
   }
@@ -121,7 +121,7 @@ export function IssueDetail() {
   const handleCloseIssue = () => {
     setStatus('closed')
     setTimeline(prev => [...prev, {
-      id: `e-${Date.now()}`, type: 'resolved', user: 'Nguyễn Văn Admin',
+      id: `e-${Date.now()}`, type: 'resolved', user: 'Lương Đức Toàn',
       content: 'Đóng vấn đề', timestamp: new Date().toISOString()
     }])
     setConfirmClose(false)

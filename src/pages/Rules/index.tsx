@@ -102,7 +102,7 @@ function seedRunHistory(ruleId: string) {
   const issueId = mockIssues.find(i => i.ruleId === ruleId)?.id
   const entries: RuleRunEntry[] = []
   for (let i = 6; i >= 0; i--) {
-    const wobble = i === 0 ? 0 : (((seed * (i + 3)) % 7) - 2) * (last >= 99.9 ? 0 : 0.11)
+    const wobble = i === 0 ? 0 : (((seed * (i + 3)) % 7) - 2) * (last >= 99.9 ? 0 : 0.3)
     const score = Math.round(Math.min(100, last + wobble) * 100) / 100
     const res = resultFor(score, thr)
     entries.push({

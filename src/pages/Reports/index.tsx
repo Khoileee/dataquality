@@ -86,7 +86,7 @@ function generateTableTrend(tableId: string) {
   const offset = (ds?.overallScore ?? lastAvg) - lastAvg
   return mockTrendData.map(d => ({
     ...d,
-    score: Math.round(Math.min(100, Math.max(85, d.score + offset)) * 10) / 10,
+    score: Math.round(Math.min(100, Math.max(75, d.score + offset)) * 10) / 10,
   }))
 }
 

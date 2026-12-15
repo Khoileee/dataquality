@@ -77,7 +77,7 @@ const TABLE_TEMPLATE_EXAMPLE = 'L2_VTM_MERCHANT,bảng,database,bi_business_zone
 const RULE_TEMPLATE_HEADER = 'Tên bảng,metric_type,dimension,Cột,min,max,pattern,ref_table,ref_column,expression,allowed_values,min_fill_pct,min_pass_pct,granularity,time_column,max_age_hours,sla_time,source_table,source_column,W,C'
 const RULE_TEMPLATE_EXAMPLE = [
   'L2_VTM_MERCHANT,not_null,completeness,merchant_code,,,,,,,,,,,,,,,100,99.9',
-  'L2_VTM_MERCHANT,format_regex,validity,msisdn,,,^84[35789][0-9]{8}$,,,,,,,,,,,,99.5,98',
+  'L2_VTM_MERCHANT,format_regex,validity,msisdn,,,^[0-9a-f]{64}$,,,,,,,,,,,,99.5,98',
   'L2_VTM_MERCHANT,value_range,validity,mdr_rate,0,3,,,,,,,,,,,,,99.9,99',
 ].join('\n')
 
