@@ -3,7 +3,7 @@ import { PieChart, Pie, Cell, ResponsiveContainer } from 'recharts'
 interface ScoreGaugeProps { score: number; size?: number }
 
 export function ScoreGauge({ score, size = 140 }: ScoreGaugeProps) {
-  const color = score >= 95 ? '#10b981' : score >= 85 ? '#f59e0b' : '#ef4444'
+  const color = score >= 90 ? '#10b981' : score >= 80 ? '#f59e0b' : '#ef4444'
   const data = [{ value: score }, { value: 100 - score }]
   // cy="55%" → diameter sits at 55% of SVG height = 0.55 * size
   // container clips at that point, showing only the upper semicircle

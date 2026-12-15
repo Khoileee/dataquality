@@ -763,9 +763,9 @@ function OverviewDashboard({ onSelectTable }: { onSelectTable: (id: string) => v
                 <div className="space-y-1">
                   <p className="font-semibold text-white/90">Top 10 bảng điểm thấp nhất</p>
                   <p>10 bảng có điểm tổng (Overall Score) thấp nhất trong hệ thống.</p>
-                  <p>• Xanh: điểm ≥ 95</p>
-                  <p>• Vàng: điểm 85–94 (cảnh báo)</p>
-                  <p>• Đỏ: điểm &lt; 85 (cần xử lý)</p>
+                  <p>• Xanh: điểm ≥ 90</p>
+                  <p>• Vàng: điểm 80–89 (cảnh báo)</p>
+                  <p>• Đỏ: điểm &lt; 80 (cần xử lý)</p>
                   <p className="text-gray-400">Click vào bảng để xem chi tiết.</p>
                 </div>
               } />
@@ -788,7 +788,7 @@ function OverviewDashboard({ onSelectTable }: { onSelectTable: (id: string) => v
                 <Tooltip contentStyle={{ fontSize: 12, borderRadius: 6 }} formatter={(value: number) => [value, 'Điểm']} />
                 <Bar dataKey="overallScore" radius={[0, 4, 4, 0]} barSize={16}>
                   {bottom10.map((d) => (
-                    <Cell key={d.id} fill={d.overallScore >= 95 ? '#10b981' : d.overallScore >= 85 ? '#f59e0b' : '#ef4444'} cursor="pointer" />
+                    <Cell key={d.id} fill={d.overallScore >= 90 ? '#10b981' : d.overallScore >= 80 ? '#f59e0b' : '#ef4444'} cursor="pointer" />
                   ))}
                 </Bar>
               </BarChart>
