@@ -6,20 +6,20 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 export function getScoreColor(score: number): string {
-  if (score >= 80) return 'text-green-600'
-  if (score >= 60) return 'text-amber-600'
+  if (score >= 95) return 'text-green-600'
+  if (score >= 85) return 'text-amber-600'
   return 'text-red-600'
 }
 
 export function getScoreBg(score: number): string {
-  if (score >= 80) return 'bg-green-50 text-green-700 border-green-200'
-  if (score >= 60) return 'bg-amber-50 text-amber-700 border-amber-200'
+  if (score >= 95) return 'bg-green-50 text-green-700 border-green-200'
+  if (score >= 85) return 'bg-amber-50 text-amber-700 border-amber-200'
   return 'bg-red-50 text-red-700 border-red-200'
 }
 
 export function getScoreBarColor(score: number): string {
-  if (score >= 80) return 'bg-green-500'
-  if (score >= 60) return 'bg-amber-500'
+  if (score >= 95) return 'bg-green-500'
+  if (score >= 85) return 'bg-amber-500'
   return 'bg-red-500'
 }
 

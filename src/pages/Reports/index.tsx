@@ -196,7 +196,7 @@ function OverviewDashboard({ onSelectTable }: { onSelectTable: (id: string) => v
   }, [avgScore])
 
   const totalTables = mockDataSources.length
-  const passTables = mockDataSources.filter(d => d.overallScore >= 80).length
+  const passTables = mockDataSources.filter(d => d.overallScore >= 90).length
   const failTables = totalTables - passTables
 
   const rulesByStatus = useMemo(() => {
@@ -291,7 +291,7 @@ function OverviewDashboard({ onSelectTable }: { onSelectTable: (id: string) => v
         {/* Drill: Tables filtered pass/fail */}
         {drillDown.type === 'tables' && (
           <Card>
-            <CardHeader><CardTitle className="text-base">Bảng dữ liệu — {drillDown.id === 'pass' ? 'Đạt chuẩn (>=80)' : 'Không đạt (<80)'}</CardTitle></CardHeader>
+            <CardHeader><CardTitle className="text-base">Bảng dữ liệu — {drillDown.id === 'pass' ? 'Đạt chuẩn (>=90)' : 'Không đạt (<90)'}</CardTitle></CardHeader>
             <CardContent className="p-0">
               <Table>
                 <TableHeader>
@@ -305,7 +305,7 @@ function OverviewDashboard({ onSelectTable }: { onSelectTable: (id: string) => v
                 </TableHeader>
                 <TableBody>
                   {mockDataSources
-                    .filter(d => drillDown.id === 'pass' ? d.overallScore >= 80 : d.overallScore < 80)
+                    .filter(d => drillDown.id === 'pass' ? d.overallScore >= 90 : d.overallScore < 90)
                     .map((ds, i) => {
                       const { grade, color } = getGrade(ds.overallScore)
                       return (
@@ -611,15 +611,15 @@ function OverviewDashboard({ onSelectTable }: { onSelectTable: (id: string) => v
           iconBg="bg-blue-50"
           label="Bảng đạt chuẩn"
           value={`${passTables}/${totalTables}`}
-          sub={`${failTables} bảng không đạt (<80)`}
+          sub={`${failTables} bảng không đạt (<90)`}
           valueColor="text-blue-600"
           onClick={() => setDrillDown({ type: 'tables', id: 'pass', label: 'Bảng đạt / không đạt' })}
           info={
             <div className="space-y-1">
               <p className="font-semibold text-white/90">Bảng đạt chuẩn</p>
-              <p>Số bảng có điểm tổng (Overall Score) ≥ 80 trên tổng số bảng đang giám sát.</p>
-              <p>• Đạt chuẩn: điểm ≥ 80 (xếp hạng A hoặc B)</p>
-              <p>• Không đạt: điểm &lt; 80 (xếp hạng C hoặc D)</p>
+              <p>Số bảng có điểm tổng (Overall Score) ≥ 90 trên tổng số bảng đang giám sát.</p>
+              <p>• Đạt chuẩn: điểm ≥ 90 (xếp hạng A)</p>
+              <p>• Không đạt: điểm &lt; 90 (xếp hạng B trở xuống)</p>
               <p className="text-gray-400">Click để xem danh sách chi tiết bảng đạt/không đạt.</p>
             </div>
           }
@@ -642,9 +642,9 @@ function OverviewDashboard({ onSelectTable }: { onSelectTable: (id: string) => v
             <div className="space-y-1">
               <p className="font-semibold text-white/90">Tổng quan quy tắc</p>
               <p>Hiển thị trạng thái quy tắc kiểm tra chất lượng:</p>
-              <p>• <span className="text-green-400">Đạt (Pass)</span>: điểm quy tắc ≥ 80</p>
-              <p>• <span className="text-amber-400">Cảnh báo (Warning)</span>: điểm 60–79</p>
-              <p>• <span className="text-red-400">Lỗi (Fail)</span>: điểm &lt; 60</p>
+              <p>• <span className="text-green-400">Đạt (Pass)</span>: điểm ≥ ngưỡng cảnh báo (W) của quy tắc</p>
+              <p>• <span className="text-amber-400">Cảnh báo (Warning)</span>: điểm giữa ngưỡng C và W</p>
+              <p>• <span className="text-red-400">Lỗi (Fail)</span>: điểm &lt; ngưỡng không đạt (C)</p>
               <p className="text-gray-400">Mỗi quy tắc kiểm tra 1 khía cạnh chất lượng (null, format, range...).</p>
             </div>
           }
@@ -763,9 +763,9 @@ function OverviewDashboard({ onSelectTable }: { onSelectTable: (id: string) => v
                 <div className="space-y-1">
                   <p className="font-semibold text-white/90">Top 10 bảng điểm thấp nhất</p>
                   <p>10 bảng có điểm tổng (Overall Score) thấp nhất trong hệ thống.</p>
-                  <p>• Xanh: điểm ≥ 80 (đạt chuẩn)</p>
-                  <p>• Vàng: điểm 60–79 (cảnh báo)</p>
-                  <p>• Đỏ: điểm &lt; 60 (cần xử lý gấp)</p>
+                  <p>• Xanh: điểm ≥ 95</p>
+                  <p>• Vàng: điểm 85–94 (cảnh báo)</p>
+                  <p>• Đỏ: điểm &lt; 85 (cần xử lý)</p>
                   <p className="text-gray-400">Click vào bảng để xem chi tiết.</p>
                 </div>
               } />
@@ -788,7 +788,7 @@ function OverviewDashboard({ onSelectTable }: { onSelectTable: (id: string) => v
                 <Tooltip contentStyle={{ fontSize: 12, borderRadius: 6 }} formatter={(value: number) => [value, 'Điểm']} />
                 <Bar dataKey="overallScore" radius={[0, 4, 4, 0]} barSize={16}>
                   {bottom10.map((d) => (
-                    <Cell key={d.id} fill={d.overallScore >= 80 ? '#10b981' : d.overallScore >= 60 ? '#f59e0b' : '#ef4444'} cursor="pointer" />
+                    <Cell key={d.id} fill={d.overallScore >= 95 ? '#10b981' : d.overallScore >= 85 ? '#f59e0b' : '#ef4444'} cursor="pointer" />
                   ))}
                 </Bar>
               </BarChart>
@@ -1295,9 +1295,9 @@ function TableDetailDashboard({ tableId }: { tableId: string }) {
             <div className="space-y-1">
               <p className="font-semibold text-white/90">Quy tắc của bảng</p>
               <p>Trạng thái các quy tắc kiểm tra chất lượng của bảng này:</p>
-              <p>• <span className="text-green-400">Đạt</span>: điểm ≥ 80</p>
-              <p>• <span className="text-amber-400">Cảnh báo</span>: điểm 60–79</p>
-              <p>• <span className="text-red-400">Lỗi</span>: điểm &lt; 60</p>
+              <p>• <span className="text-green-400">Đạt</span>: điểm ≥ ngưỡng cảnh báo (W)</p>
+              <p>• <span className="text-amber-400">Cảnh báo</span>: điểm giữa ngưỡng C và W</p>
+              <p>• <span className="text-red-400">Lỗi</span>: điểm &lt; ngưỡng không đạt (C)</p>
             </div>
           }
         />
