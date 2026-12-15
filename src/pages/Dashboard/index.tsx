@@ -95,8 +95,19 @@ export function Dashboard() {
   )
   const activeRulesCount = mockRules.filter(r => r.status === 'active').length
 
+  // Bảng cần chú ý: mức nghiêm trọng cao nhất của vấn đề đang mở, rồi số vấn đề mở, rồi điểm thấp
+  const SEVERITY_RANK: Record<string, number> = { critical: 4, high: 3, medium: 2, low: 1 }
+  const openIssuesOf = (id: string) =>
+    mockIssues.filter(i => i.tableId === id && i.status !== 'resolved' && i.status !== 'closed')
+  const attention = (id: string) => {
+    const open = openIssuesOf(id)
+    return { maxSev: Math.max(0, ...open.map(i => SEVERITY_RANK[i.severity] ?? 0)), count: open.length }
+  }
   const worstSources = [...mockDataSources]
-    .sort((a, b) => a.overallScore - b.overallScore)
+    .sort((a, b) => {
+      const x = attention(a.id), y = attention(b.id)
+      return (y.maxSev - x.maxSev) || (y.count - x.count) || (a.overallScore - b.overallScore)
+    })
     .slice(0, 8)
 
   const recentIssues = mockIssues.slice(0, 8)
@@ -432,6 +443,7 @@ export function Dashboard() {
                 <TableHead>Tên bảng</TableHead>
                 <TableHead className="text-center">Loại</TableHead>
                 <TableHead className="text-center">Điểm tổng</TableHead>
+                <TableHead className="text-center">Vấn đề mở</TableHead>
                 <TableHead className="text-center">Đầy đủ</TableHead>
                 <TableHead className="text-center">Hợp lệ</TableHead>
                 <TableHead className="text-center">Nhất quán</TableHead>
@@ -457,6 +469,9 @@ export function Dashboard() {
                     </TableCell>
                     <TableCell className={`text-center font-semibold ${getScoreColor(ds.overallScore)}`}>
                       {ds.overallScore}
+                    </TableCell>
+                    <TableCell className="text-center text-sm text-gray-700">
+                      {openIssuesOf(ds.id).length || '—'}
                     </TableCell>
                     <TableCell className={`text-center ${getScoreColor(ds.dimensionScores.completeness)}`}>
                       {ds.dimensionScores.completeness}

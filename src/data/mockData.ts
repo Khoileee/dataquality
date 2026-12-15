@@ -59,12 +59,12 @@ interface SrcDef {
 }
 
 const SOURCE_DEFS: SrcDef[] = [
-  { id: 'ds-001', name: 'L2_VTM_TRANSACTION_GROUP_V02', layer: 'L2', owner: OWNER.HA, team: TEAM.BDA_TT, category: 'Giao dịch',
-    desc: 'Giao dịch Viettel Money hợp nhất từ các cổng BCCS, SPI, KPP, ETC, CDCN; mỗi dòng là một giao dịch kèm dịch vụ, nguồn tiền, phí, voucher và cây kênh 4 cấp',
-    partition: 'daily', mode: 'append', readyBy: '06:30', created: 612, s: scores(98, 96, 95, 99, 94, 97), profiledAt: at(0, '06:52') },
   { id: 'ds-002', name: 'L2_VTM_CUSTOMER', layer: 'L2', owner: OWNER.DUC_ANH, team: TEAM.BDA_KH, category: 'Khách hàng',
     desc: 'Hồ sơ khách hàng Viettel Money (ảnh chụp mới nhất): định danh, giấy tờ, trạng thái tài khoản, nguồn tiền, thiết bị',
     partition: 'none', mode: 'overwrite', readyBy: '07:00', created: 585, s: scores(92, 94, 95, 99, 92, 98), profiledAt: at(0, '07:24') },
+  { id: 'ds-001', name: 'L2_VTM_TRANSACTION_GROUP_V02', layer: 'L2', owner: OWNER.HA, team: TEAM.BDA_TT, category: 'Giao dịch',
+    desc: 'Giao dịch Viettel Money hợp nhất từ các cổng BCCS, SPI, KPP, ETC, CDCN; mỗi dòng là một giao dịch kèm dịch vụ, nguồn tiền, phí, voucher và cây kênh 4 cấp',
+    partition: 'daily', mode: 'append', readyBy: '06:30', created: 612, s: scores(98, 96, 95, 99, 94, 97), profiledAt: at(0, '06:52') },
   { id: 'ds-003', name: 'L2_VTM_CUSTOMER_HISTORY_UPDATE', layer: 'L2', owner: OWNER.DUC_ANH, team: TEAM.BDA_KH, category: 'Khách hàng',
     desc: 'Lịch sử thay đổi thông tin khách hàng theo ngày (đổi trạng thái, cấp độ, giấy tờ, kênh phát triển)',
     partition: 'daily', mode: 'append', readyBy: '07:30', created: 540, s: scores(97, 96, 94, 98, 95, 96), profiledAt: at(0, '07:41') },
@@ -201,7 +201,7 @@ const REPORTS_AND_KPIS: DataSource[] = [
 ]
 
 // Ngưỡng riêng cho bảng giao dịch trọng yếu
-SOURCE_TABLES[0].thresholdOverrides = {
+SOURCE_TABLES.find(d => d.id === 'ds-001')!.thresholdOverrides = {
   completeness: { warning: 97, critical: 94 },
   uniqueness: { warning: 99, critical: 97 },
   timeliness: { warning: 95, critical: 90 },
@@ -419,8 +419,8 @@ function sched(id: string, tableId: string, runTime: string, owner: string, last
 }
 
 export const mockSchedules: Schedule[] = [
-  sched('sch-001', 'ds-001', '06:45', OWNER.HA),
   sched('sch-002', 'ds-002', '07:15', OWNER.DUC_ANH),
+  sched('sch-001', 'ds-001', '06:45', OWNER.HA),
   sched('sch-003', 'ds-003', '07:35', OWNER.DUC_ANH),
   sched('sch-004', 'ds-004', '08:10', OWNER.DUC_ANH),
   sched('sch-005', 'ds-005', '05:30', OWNER.NAM),
@@ -637,7 +637,7 @@ export const mockProfilingResults: ProfilingResult[] = SOURCE_TABLES.map((ds, i)
   const profiles = COLUMN_PROFILES[ds.name]
   const cells = ds.rowCount * profiles.length
   return {
-    id: `pr-${String(i + 1).padStart(3, '0')}`, tableId: ds.id, tableName: ds.name,
+    id: `pr-${ds.id.slice(3)}`, tableId: ds.id, tableName: ds.name,
     runAt: ds.lastProfiled!, status: 'completed' as const,
     totalRows: ds.rowCount, totalColumns: profiles.length,
     overallScore: ds.overallScore, dimensionScores: ds.dimensionScores,

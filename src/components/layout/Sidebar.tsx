@@ -36,7 +36,7 @@ const navSections: NavSection[] = [
     items: [
       { icon: Database, label: 'Danh mục dữ liệu', href: '/data-catalog' },
       { icon: BarChart2, label: 'Phân tích dữ liệu', href: '/profiling' },
-      { icon: GitBranch, label: 'Quản lý Job', href: '/pipeline', deprecated: true, deprecatedTooltip: 'Chức năng sẽ gộp vào SQLWF — Chỉ giữ Giám sát Pipeline' },
+      { icon: GitBranch, label: 'Quản lý Job', href: '/pipeline' },
       { icon: Activity, label: 'Giám sát Pipeline', href: '/pipeline-monitor' },
     ]
   },
@@ -45,7 +45,7 @@ const navSections: NavSection[] = [
     items: [
       { icon: BookOpen, label: 'Quản lý quy tắc', href: '/rules' },
       { icon: Calendar, label: 'Lịch chạy', href: '/schedules' },
-      { icon: Sliders, label: 'Ngưỡng cảnh báo', href: '/thresholds', deprecated: true, deprecatedTooltip: 'Đã gộp vào Danh mục dữ liệu — Ngưỡng mặc định xem tại Cài đặt' },
+      { icon: Sliders, label: 'Ngưỡng cảnh báo', href: '/thresholds' },
     ]
   },
   {
