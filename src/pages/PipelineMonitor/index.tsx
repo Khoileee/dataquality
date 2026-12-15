@@ -1,3 +1,4 @@
+import { at } from '@/data/demoClock'
 import { useState, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -118,7 +119,7 @@ function TableChips({ ids }: { ids: string[] }) {
 export function PipelineMonitorPage() {
   const navigate = useNavigate()
   const [syncing, setSyncing] = useState(false)
-  const [lastSyncAt, setLastSyncAt] = useState('13/04/2026 08:00')
+  const [lastSyncAt, setLastSyncAt] = useState(() => new Date(at(0, '08:00')).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }))
   const [page, setPage] = useState(1)
 
   // Filter

@@ -23,7 +23,8 @@ import { InfoTooltip } from '@/components/common/InfoTooltip'
 import { cn, formatDateTime } from '@/lib/utils'
 import { SearchableMultiSelect } from '@/components/common/SearchableMultiSelect'
 import { SearchableCombobox } from '@/components/ui/SearchableCombobox'
-import { mockRules, mockRuleTemplates, mockDataSources, mockColumnProfiles, mockTableProfiles } from '@/data/mockData'
+import { mockRules, mockRuleTemplates, mockDataSources, mockColumnProfiles, mockTableProfiles, mockIssues } from '@/data/mockData'
+import { TABLE_COLUMNS } from '@/data/columnProfiles'
 import { getGlobalThreshold, getTableThreshold } from '@/pages/Thresholds'
 import type { QualityDimension, RuleStatus, MetricType, MetricConfig, QualityRule, RuleTemplate, IssueSeverity, Issue, ModuleType, ColumnProfileTemplate, TableProfileTemplate } from '@/types'
 
@@ -86,20 +87,31 @@ interface RuleRunEntry {
 
 const _runHistory: Record<string, RuleRunEntry[]> = {}
 
+function resultFor(score: number, t: { warning: number; critical: number }): 'pass' | 'warning' | 'fail' {
+  return score >= t.warning ? 'pass' : score >= t.critical ? 'warning' : 'fail'
+}
+
+// Lịch sử 7 lần chạy gần nhất: dao động sát điểm lần chạy cuối (tất định theo mã rule)
 function seedRunHistory(ruleId: string) {
   if (_runHistory[ruleId]) return
+  const rule = mockRules.find(r => r.id === ruleId)
+  const last = rule?.lastScore ?? 99
+  const thr = rule?.threshold ?? { warning: 95, critical: 90 }
+  const lastRun = rule?.lastRunAt ? new Date(rule.lastRunAt) : new Date()
+  const seed = ruleId.split('').reduce((acc, c) => acc + c.charCodeAt(0), 0)
+  const issueId = mockIssues.find(i => i.ruleId === ruleId)?.id
   const entries: RuleRunEntry[] = []
-  const results: Array<'pass' | 'warning' | 'fail'> = ['pass', 'pass', 'warning', 'pass', 'pass', 'warning', 'pass']
   for (let i = 6; i >= 0; i--) {
-    const res = results[6 - i]
-    const score = res === 'pass' ? 90 + Math.floor(Math.random() * 9) : res === 'warning' ? 78 + Math.floor(Math.random() * 10) : 60 + Math.floor(Math.random() * 15)
+    const wobble = i === 0 ? 0 : (((seed * (i + 3)) % 7) - 2) * (last >= 99.9 ? 0 : 0.11)
+    const score = Math.round(Math.min(100, last + wobble) * 100) / 100
+    const res = resultFor(score, thr)
     entries.push({
       id: `rh-${ruleId}-${i}`,
-      runAt: new Date(Date.now() - i * 86400000 - Math.floor(Math.random() * 3600000)).toISOString(),
-      trigger: i === 3 ? 'Chạy thủ công' : 'Lịch tự động',
+      runAt: new Date(lastRun.getTime() - i * 86400000 - ((seed * i) % 7) * 60000).toISOString(),
+      trigger: i === 3 && seed % 2 === 0 ? 'Chạy thủ công' : 'Lịch tự động',
       result: res,
       score,
-      issueId: res !== 'pass' ? `iss-00${i}` : undefined,
+      issueId: res !== 'pass' ? issueId : undefined,
     })
   }
   _runHistory[ruleId] = entries
@@ -212,23 +224,9 @@ function metricSummary(cfg: MetricConfig, dim: QualityDimension): string {
 
 // ─── Metric config fields (conditional UI) ───────────────────────────────────
 
-const COLUMNS_BY_TABLE: Record<string, string[]> = {
-  'ds-001': ['MA_KH','HO_TEN','NGAY_SINH','GIOI_TINH','SO_CMND','DIEN_THOAI','EMAIL','DIA_CHI','LOAI_KH','TINH_TRANG'],
-  'ds-002': ['MA_GD','MA_TK','SO_TIEN','LOAI_GD','NGAY_GD','MA_THE','MA_NGAN_HANG','MO_TA','KENH_GD','TRANG_THAI'],
-  'ds-003': ['MA_TK','MA_KH','LOAI_TK','SO_DU','TRANG_THAI','NGAY_MO','NGAY_DONG','LAI_SUAT','KY_HAN','MA_SP'],
-  'ds-004': ['MA_SP','TEN_SP','LOAI_SP','MO_TA','TRANG_THAI','LAI_SUAT','PHI','DIEU_KIEN','NGAY_RA_MAT'],
-  'ds-005': ['MA_HD','MA_KH','LOAI_HD','GIA_TRI','NGAY_KY','NGAY_HET_HAN','TRANG_THAI','MA_SP','LAI_SUAT'],
-  'ds-006': ['NGAY_BC','MUC_TIEU','THUC_TE','TY_LE','LOAI_BC','MA_CN','TRANG_THAI'],
-  'ds-007': ['MA_TIENTE','TEN_TIENTE','TY_GIA','TRANG_THAI','NGAY_CAP_NHAT'],
-  'ds-008': ['MA_CN','TEN_CN','DIA_CHI','MA_VUNG','TRANG_THAI','DIEN_THOAI'],
-  'ds-009': ['MA_NHOM','TEN_NHOM','TIEU_CHI','MA_KH','NGAY_XEP_LOAI'],
-  'ds-010': ['MA_BIEU_PHI','TEN_DICH_VU','MUC_PHI','DON_VI','HIEU_LUC_TU','HIEU_LUC_DEN'],
-  'ds-011': ['MA_LOG','MA_GD','THOI_GIAN','KENH','MA_TB','MA_KH','TRANG_THAI','MA_LOI','NGUON'],
-  'ds-012': ['MA_RR','MA_KH','LOAI_RR','DIEM_RR','NGAY_DANH_GIA','TRANG_THAI','NGAY_CAP_NHAT'],
-  'ds-013': ['MA_NV','HO_TEN','VAI_TRO','MA_CN','TRANG_THAI','NGAY_CAP_NHAT','EMAIL'],
-  'ds-014': ['THANG','MA_TK','MA_KH','TONG_SO_GD','TONG_TIEN','TRANG_THAI','NGAY_TAO'],
-  'ds-015': ['NGAY','MA_KH','TONG_GD','TONG_TIEN','KENH_GD','MA_SP'],
-}
+const COLUMNS_BY_TABLE: Record<string, string[]> = Object.fromEntries(
+  mockDataSources.map(ds => [ds.id, ds.columns ?? TABLE_COLUMNS[ds.tableName] ?? []]),
+)
 
 // Helper: lấy danh sách cột từ tableName (dùng cho refTable/sourceTable combobox)
 function getColumnsByTableName(tableName: string): string[] {
@@ -1722,13 +1720,10 @@ function RuleListTab({ pendingTemplate, onTemplateUsed, pendingBulkApply, onBulk
     setRunningIds(prev => ({ ...prev, [id]: true }))
     setTimeout(() => {
       setRunningIds(prev => ({ ...prev, [id]: false }))
-      const rand = Math.random()
-      const result: 'pass' | 'warning' | 'fail' = rand > 0.6 ? 'pass' : rand > 0.3 ? 'warning' : 'fail'
-      const score = result === 'pass'
-        ? Math.floor(Math.random() * 10) + 90
-        : result === 'warning'
-        ? Math.floor(Math.random() * 15) + 70
-        : Math.floor(Math.random() * 20) + 45
+      const current = rules.find(r => r.id === id)
+      const base = current?.lastScore ?? 99
+      const score = Math.round(Math.min(100, base + (base >= 99.9 ? 0 : (Math.random() - 0.5) * 0.2)) * 100) / 100
+      const result = resultFor(score, current?.threshold ?? { warning: 95, critical: 90 })
       setRules(prev => {
         const updated = prev.map(r => r.id === id
           ? { ...r, lastRunAt: new Date().toISOString(), lastResult: result, lastScore: score }

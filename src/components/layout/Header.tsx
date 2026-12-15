@@ -37,9 +37,9 @@ export function Header() {
           <div
             className="h-7 w-7 rounded-full flex items-center justify-center text-white text-[11px] font-bold"
             style={{ background: 'linear-gradient(135deg, #3b82f6, #6366f1)' }}>
-            AD
+            ĐT
           </div>
-          <span className="text-sm font-medium text-slate-700 hidden sm:block">Admin</span>
+          <span className="text-sm font-medium text-slate-700 hidden sm:block">toanld3</span>
           <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
         </button>
       </div>

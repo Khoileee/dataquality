@@ -81,13 +81,12 @@ export function Profiling() {
     setResults(prev => [runningEntry, ...prev])
     setRunningIds(prev => ({ ...prev, [newId]: true }))
     setTimeout(() => {
-      const score = 70 + Math.floor(Math.random() * 28)
       setResults(prev => prev.map(r => r.id === newId ? {
         ...r,
         status: 'completed',
         totalRows: result.totalRows,
-        overallScore: score,
-        durationSeconds: Math.floor(Math.random() * 60) + 10,
+        overallScore: result.overallScore,
+        durationSeconds: result.durationSeconds + Math.round((Math.random() - 0.5) * 20),
         columnProfiles: result.columnProfiles,
       } : r))
       setRunningIds(prev => ({ ...prev, [newId]: false }))
@@ -118,13 +117,12 @@ export function Profiling() {
     setShowNewScan(false)
     setNewScanTable('')
     setTimeout(() => {
-      const score = 70 + Math.floor(Math.random() * 28)
       setResults(prev => prev.map(r => r.id === newId ? {
         ...r,
         status: 'completed',
         totalRows: ds.rowCount || 10000,
-        overallScore: score,
-        durationSeconds: Math.floor(Math.random() * 60) + 10,
+        overallScore: ds.overallScore,
+        durationSeconds: existing?.durationSeconds ?? 60,
         columnProfiles: existing?.columnProfiles ?? [],
       } : r))
       setRunningIds(prev => ({ ...prev, [newId]: false }))

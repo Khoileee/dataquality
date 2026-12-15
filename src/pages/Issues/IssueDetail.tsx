@@ -1,3 +1,4 @@
+import { at, pd } from '@/data/demoClock'
 import { useParams, Link } from 'react-router-dom'
 import { useState } from 'react'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
@@ -34,52 +35,52 @@ const EVENT_ICONS: Record<string, { icon: React.ElementType; color: string; bg: 
   resolved: { icon: CheckCircle, color: 'text-green-600', bg: 'bg-green-100' },
 }
 
+// Bản ghi mẫu vi phạm (đã che số thuê bao, số tài khoản)
 const SAMPLE_DATA: Record<string, { columns: string[]; rows: string[][] }> = {
   completeness: {
-    columns: ['MA_KH', 'HO_TEN', 'NGAY_SINH', 'LY_DO'],
+    columns: ['payment_id', 'PARTITION_SOURCE', 'service_code', 'msisdn', 'customer_code_vt'],
     rows: [
-      ['KH0012345', 'Nguyễn Văn A', 'NULL', 'Thiếu ngày sinh'],
-      ['KH0023456', 'Trần Thị B', 'NULL', 'Thiếu ngày sinh'],
-      ['KH0034567', 'Lê Văn C', 'NULL', 'Thiếu ngày sinh'],
+      ['7519204417', 'ETC', 'ETC_TOLL', '8497***3018', 'NULL'],
+      ['7519388052', 'KPP', 'TOPUP_MOBILE', '8496***7724', 'NULL'],
+      ['7520016933', 'ETC', 'ETC_TOLL', '8498***0461', 'NULL'],
     ]
   },
   validity: {
-    columns: ['MA_KH', 'SO_DIEN_THOAI', 'GIA_TRI_SAI', 'LY_DO'],
+    columns: ['payment_id', 'PARTITION_SOURCE', 'msisdn', 'LY_DO'],
     rows: [
-      ['KH0001111', '84901234567', '+84901234567', 'Thừa mã quốc gia'],
-      ['KH0002222', '0912 345 678', '0912 345 678', 'Có dấu cách'],
-      ['KH0003333', '090123456', '090123456', 'Thiếu 1 chữ số'],
+      ['7518877120', 'KPP', '0986***214', 'Thiếu đầu 84'],
+      ['7519012548', 'KPP', '84 98***6631', 'Có khoảng trắng'],
+      ['7520440871', 'BCCS', '8409***1752', 'Đầu số không hợp lệ'],
     ]
   },
   consistency: {
-    columns: ['MA_HD', 'NGAY_HIEU_LUC', 'NGAY_KET_THUC', 'CHENH_LECH'],
+    columns: ['payment_id', 'trans_amount', 'customer_fee', 'voucher_amount', 'final_amount', 'CHENH_LECH'],
     rows: [
-      ['HD001234', '2026-06-01', '2026-01-01', '-150 ngày'],
-      ['HD002345', '2026-12-15', '2026-06-30', '-168 ngày'],
-      ['HD003456', '2026-08-20', '2026-03-10', '-163 ngày'],
+      ['7517650218', '200000', '0', '20000', '190000', '+10000'],
+      ['7518129904', '500000', '1100', '50000', '476100', '+25000'],
+      ['7518733461', '100000', '0', '15000', '92500', '+7500'],
     ]
   },
   uniqueness: {
-    columns: ['MA_KH', 'CMND_CCCD', 'SO_LAN_TRUNG', 'HO_TEN'],
+    columns: ['request_id', 'trans_type', 'request_date', 'SO_LAN'],
     rows: [
-      ['KH0001234', '012345678901', '2', 'Nguyễn Văn A / Nguyễn Văn A (clone)'],
-      ['KH0002345', '098765432101', '3', 'Trần Thị B (x3 bản ghi)'],
+      ['GW4518820193', 'REVERT', at(24, '10:14:22'), '2'],
+      ['GW4519003317', 'REVERT', at(24, '13:51:07'), '2'],
     ]
   },
   accuracy: {
-    columns: ['MA_GD', 'MA_KH_TRONG_GD', 'TON_TAI_TRONG_KH', 'GHI_CHU'],
+    columns: ['PROCESS_CODE', 'SL_GD_GW', 'TONG_TIEN_GW', 'SL_GD_L2', 'TONG_TIEN_L2', 'CHENH_LECH_TIEN'],
     rows: [
-      ['GD20260328001', 'KH9999001', 'Không', 'KH không tồn tại'],
-      ['GD20260328002', 'KH9999002', 'Không', 'KH đã bị xóa'],
-      ['GD20260328003', 'KH9999003', 'Không', 'KH không tồn tại'],
+      ['410000', '412.805', '1.284.517.300.000', '411.932', '1.282.617.700.000', '1.899.600.000'],
+      ['400000', '1.106.274', '903.882.100.000', '1.106.274', '903.882.100.000', '0'],
     ]
   },
   timeliness: {
-    columns: ['NGAY_BAO_CAO', 'GIO_CAP_NHAT', 'SLA_DEADLINE', 'TRE_HAN'],
+    columns: ['PARTITION_DATE', 'GIO_SAN_SANG', 'SLA', 'TRE_HAN'],
     rows: [
-      ['2026-03-28', '09:15:22', '08:00:00', '75 phút'],
-      ['2026-03-27', '09:42:11', '08:00:00', '102 phút'],
-      ['2026-03-26', '08:55:30', '08:00:00', '55 phút'],
+      [pd(1), '06:34:12', '05:30:00', '64 phút'],
+      [pd(9), '05:58:40', '05:30:00', '28 phút'],
+      [pd(17), '06:11:05', '05:30:00', '41 phút'],
     ]
   },
 }

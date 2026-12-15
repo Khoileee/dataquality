@@ -39,8 +39,8 @@ export function DefaultRules() {
       name: t.name,
       dimension: t.dimension,
       enabled: DEFAULT_ON.includes(t.dimension) || i % 3 === 0,
-      warningThreshold: 90,
-      criticalThreshold: 80,
+      warningThreshold: t.threshold.warning,
+      criticalThreshold: t.threshold.critical,
     }))
   )
 

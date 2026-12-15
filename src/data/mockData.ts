@@ -2,1095 +2,814 @@ import type {
   DataSource, QualityRule, RuleTemplate, Schedule, Issue,
   NotificationConfig, ThresholdConfig, User, ProfilingResult, DashboardStats, PipelineJob,
   CascadeEvent, CascadeChain, CascadeConfig, ReconciliationResult, KpiPeriodResult,
-  ColumnProfileTemplate, TableProfileTemplate
+  ColumnProfileTemplate, TableProfileTemplate, QualityDimension, MetricConfig, RuleResultStatus,
 } from '../types'
+import { at, pd, month } from './demoClock'
+import { COLUMN_PROFILES, TABLE_COLUMNS, TABLE_PROFILE_ROWS } from './columnProfiles'
 
-export const mockDataSources: DataSource[] = [
+// ════════════════════════════════════════════════════════════════════════════
+// Người dùng và nhóm
+// ════════════════════════════════════════════════════════════════════════════
+
+const TEAM = {
+  BDA_TT: 'BDA - Thanh toán',
+  BDA_KH: 'BDA - Khách hàng',
+  DE: 'DE - Tích hợp dữ liệu',
+  DA: 'DA - Báo cáo & Chỉ tiêu',
+  OPS: 'DE - Vận hành nền tảng',
+  KSNB: 'Kiểm soát nội bộ',
+}
+
+const OWNER = {
+  HA: 'Nguyễn Thu Hà',
+  DUC_ANH: 'Phạm Đức Anh',
+  NAM: 'Lê Hoàng Nam',
+  ANH: 'Trần Ngọc Ánh',
+  HUY: 'Vũ Quang Huy',
+  LINH: 'Đặng Thùy Linh',
+  TOAN: 'Lương Đức Toàn',
+  NHUNG: 'Bùi Thị Hồng Nhung',
+}
+
+export const mockUsers: User[] = [
+  { id: 'u-001', name: OWNER.TOAN, email: 'toanld3@viettel.com.vn', role: 'admin', team: TEAM.OPS, dataOwnership: [], isActive: true, lastLoginAt: at(0, '07:52') },
+  { id: 'u-002', name: OWNER.HA, email: 'hant86@viettel.com.vn', role: 'data_steward', team: TEAM.BDA_TT, dataOwnership: ['ds-001', 'ds-012', 'ds-013', 'ds-014', 'ds-015', 'ds-016', 'ds-017', 'ds-018', 'ds-020'], isActive: true, lastLoginAt: at(0, '08:11') },
+  { id: 'u-003', name: OWNER.DUC_ANH, email: 'anhpd27@viettel.com.vn', role: 'data_steward', team: TEAM.BDA_KH, dataOwnership: ['ds-002', 'ds-003', 'ds-004', 'ds-019'], isActive: true, lastLoginAt: at(0, '08:26') },
+  { id: 'u-004', name: OWNER.NAM, email: 'namlh14@viettel.com.vn', role: 'data_steward', team: TEAM.DE, dataOwnership: ['ds-005', 'ds-006', 'ds-007', 'ds-008', 'ds-009', 'ds-010', 'ds-011'], isActive: true, lastLoginAt: at(0, '07:35') },
+  { id: 'u-005', name: OWNER.ANH, email: 'anhtn41@viettel.com.vn', role: 'data_steward', team: TEAM.DA, dataOwnership: ['ds-021', 'ds-022', 'ds-023', 'ds-024', 'ds-025'], isActive: true, lastLoginAt: at(1, '17:48') },
+  { id: 'u-006', name: OWNER.HUY, email: 'huyvq9@viettel.com.vn', role: 'analyst', team: TEAM.BDA_TT, dataOwnership: [], isActive: true, lastLoginAt: at(0, '09:03') },
+  { id: 'u-007', name: OWNER.LINH, email: 'linhdt52@viettel.com.vn', role: 'analyst', team: TEAM.DA, dataOwnership: [], isActive: true, lastLoginAt: at(1, '15:20') },
+  { id: 'u-008', name: OWNER.NHUNG, email: 'nhungbth2@viettel.com.vn', role: 'viewer', team: TEAM.KSNB, dataOwnership: [], isActive: true, lastLoginAt: at(2, '10:14') },
+]
+
+// ════════════════════════════════════════════════════════════════════════════
+// Danh mục dữ liệu: bảng L1/L2 trên HDFS, báo cáo theo phiếu PYC, chỉ tiêu KPI
+// ════════════════════════════════════════════════════════════════════════════
+
+function scores(c: number, v: number, cons: number, u: number, a: number, t: number) {
+  const dimensionScores: Record<QualityDimension, number> = { completeness: c, validity: v, consistency: cons, uniqueness: u, accuracy: a, timeliness: t }
+  const overallScore = Math.round((c + v + cons + u + a + t) / 6)
+  return { overallScore, dimensionScores }
+}
+
+interface SrcDef {
+  id: string; name: string; layer: 'L1' | 'L2'; desc: string; owner: string; team: string; category: string
+  partition: 'daily' | 'none'; mode: 'append' | 'overwrite'; readyBy: string; created: number
+  s: ReturnType<typeof scores>; profiledAt: string
+}
+
+const SOURCE_DEFS: SrcDef[] = [
+  { id: 'ds-001', name: 'L2_VTM_TRANSACTION_GROUP_V02', layer: 'L2', owner: OWNER.HA, team: TEAM.BDA_TT, category: 'Giao dịch',
+    desc: 'Giao dịch Viettel Money hợp nhất từ các cổng BCCS, SPI, KPP, ETC, CDCN; mỗi dòng là một giao dịch kèm dịch vụ, nguồn tiền, phí, voucher và cây kênh 4 cấp',
+    partition: 'daily', mode: 'append', readyBy: '06:30', created: 612, s: scores(98, 96, 95, 99, 94, 97), profiledAt: at(0, '06:52') },
+  { id: 'ds-002', name: 'L2_VTM_CUSTOMER', layer: 'L2', owner: OWNER.DUC_ANH, team: TEAM.BDA_KH, category: 'Khách hàng',
+    desc: 'Hồ sơ khách hàng Viettel Money (ảnh chụp mới nhất): định danh, giấy tờ, trạng thái tài khoản, nguồn tiền, thiết bị',
+    partition: 'none', mode: 'overwrite', readyBy: '07:00', created: 585, s: scores(92, 94, 95, 99, 92, 98), profiledAt: at(0, '07:24') },
+  { id: 'ds-003', name: 'L2_VTM_CUSTOMER_HISTORY_UPDATE', layer: 'L2', owner: OWNER.DUC_ANH, team: TEAM.BDA_KH, category: 'Khách hàng',
+    desc: 'Lịch sử thay đổi thông tin khách hàng theo ngày (đổi trạng thái, cấp độ, giấy tờ, kênh phát triển)',
+    partition: 'daily', mode: 'append', readyBy: '07:30', created: 540, s: scores(97, 96, 94, 98, 95, 96), profiledAt: at(0, '07:41') },
+  { id: 'ds-004', name: 'L2_VTM_LATCHED_CHANNEL', layer: 'L2', owner: OWNER.DUC_ANH, team: TEAM.BDA_KH, category: 'Khách hàng',
+    desc: 'Kênh chốt phát triển khách hàng: AppsFlyer, giới thiệu, bán chéo, kênh online/offline và cây kênh 4 cấp',
+    partition: 'daily', mode: 'overwrite', readyBy: '08:00', created: 498, s: scores(94, 95, 93, 99, 91, 92), profiledAt: at(0, '08:17') },
+  { id: 'ds-005', name: 'L1_BANKPLUS_VIETTELPAY_CUSTOMER', layer: 'L1', owner: OWNER.NAM, team: TEAM.DE, category: 'Nguồn BankPlus',
+    desc: 'Bảng khách hàng ví đồng bộ nguyên trạng từ hệ thống BankPlus (thuê bao, tài khoản, giấy tờ, cửa hàng, nhân viên phát triển)',
+    partition: 'none', mode: 'overwrite', readyBy: '05:00', created: 702, s: scores(90, 93, 92, 99, 90, 96), profiledAt: at(0, '05:38') },
+  { id: 'ds-006', name: 'L1_BANKPLUS_CUST_MOBILE', layer: 'L1', owner: OWNER.NAM, team: TEAM.DE, category: 'Nguồn BankPlus',
+    desc: 'Thuê bao gắn với tài khoản ví trên BankPlus: trạng thái thuê bao, PIN, cấp độ, kênh đăng ký',
+    partition: 'none', mode: 'overwrite', readyBy: '05:00', created: 702, s: scores(95, 95, 94, 99, 93, 96), profiledAt: at(0, '05:31') },
+  { id: 'ds-007', name: 'L1_BANKPLUS_CUST_PROFILE', layer: 'L1', owner: OWNER.NAM, team: TEAM.DE, category: 'Nguồn BankPlus',
+    desc: 'Thông tin định danh rút gọn của khách hàng trên BankPlus (tên, loại và số giấy tờ)',
+    partition: 'none', mode: 'overwrite', readyBy: '05:00', created: 702, s: scores(98, 97, 97, 99, 96, 98), profiledAt: at(0, '05:22') },
+  { id: 'ds-008', name: 'L1_BANKPLUS_MOBILE_MONEY_SRC', layer: 'L1', owner: OWNER.NAM, team: TEAM.DE, category: 'Nguồn BankPlus',
+    desc: 'Nguồn tiền Mobile Money gắn với thuê bao: tài khoản, thẻ, hạn mức, trạng thái nguồn',
+    partition: 'none', mode: 'overwrite', readyBy: '05:15', created: 655, s: scores(95, 94, 93, 99, 92, 96), profiledAt: at(0, '05:44') },
+  { id: 'ds-009', name: 'L1_BANKPLUS_LINK_BANK_TOKEN', layer: 'L1', owner: OWNER.NAM, team: TEAM.DE, category: 'Nguồn BankPlus',
+    desc: 'Token liên kết tài khoản ngân hàng với ví (ngày cấp, hạn token, ngân hàng nguồn tiền)',
+    partition: 'none', mode: 'overwrite', readyBy: '05:15', created: 655, s: scores(97, 96, 95, 100, 94, 97), profiledAt: at(0, '05:47') },
+  { id: 'ds-010', name: 'L1_BANKPLUS_NAPAS_TOKEN', layer: 'L1', owner: OWNER.NAM, team: TEAM.DE, category: 'Nguồn BankPlus',
+    desc: 'Token thẻ nội địa liên kết qua NAPAS',
+    partition: 'none', mode: 'overwrite', readyBy: '05:15', created: 655, s: scores(96, 95, 94, 99, 93, 96), profiledAt: at(0, '05:49') },
+  { id: 'ds-011', name: 'L1_BANKPLUS_EBANKING_SOURCE', layer: 'L1', owner: OWNER.NAM, team: TEAM.DE, category: 'Nguồn BankPlus',
+    desc: 'Nguồn tiền e-banking đăng ký trên ví',
+    partition: 'none', mode: 'overwrite', readyBy: '05:15', created: 655, s: scores(98, 97, 96, 100, 95, 97), profiledAt: at(0, '05:50') },
+  { id: 'ds-012', name: 'L1_BCCS_TRANS_GW', layer: 'L1', owner: OWNER.HA, team: TEAM.BDA_TT, category: 'Nguồn cổng giao dịch',
+    desc: 'Log giao dịch qua cổng BCCS (nạp, rút, chuyển, tiết kiệm) theo ngày',
+    partition: 'daily', mode: 'append', readyBy: '05:30', created: 690, s: scores(96, 94, 93, 99, 92, 95), profiledAt: at(0, '05:58') },
+  { id: 'ds-013', name: 'L1_BCCS_TRANS_GW1', layer: 'L1', owner: OWNER.HA, team: TEAM.BDA_TT, category: 'Nguồn cổng giao dịch',
+    desc: 'Log giao dịch cổng BCCS cụm 2 (cùng cấu trúc L1_BCCS_TRANS_GW, không có REQUEST_CONTENT/RESPONSE_CONTENT)',
+    partition: 'daily', mode: 'append', readyBy: '05:30', created: 420, s: scores(94, 93, 91, 98, 91, 90), profiledAt: at(0, '06:41') },
+  { id: 'ds-014', name: 'L1_KPP_TRANS_GW_BCCS', layer: 'L1', owner: OWNER.HA, team: TEAM.BDA_TT, category: 'Nguồn cổng giao dịch',
+    desc: 'Giao dịch kênh phân phối (KPP) đẩy sang BCCS: bán hàng, chiết khấu, xuất hoá đơn',
+    partition: 'daily', mode: 'append', readyBy: '05:30', created: 610, s: scores(95, 94, 93, 99, 92, 96), profiledAt: at(0, '06:03') },
+  { id: 'ds-015', name: 'L1_SPI_OCS_TRANS_GW', layer: 'L1', owner: OWNER.HA, team: TEAM.BDA_TT, category: 'Nguồn cổng giao dịch',
+    desc: 'Giao dịch nạp, trừ tiền tài khoản viễn thông qua cổng SPI - OCS',
+    partition: 'daily', mode: 'append', readyBy: '05:30', created: 640, s: scores(97, 96, 95, 99, 94, 97), profiledAt: at(0, '06:05') },
+  { id: 'ds-016', name: 'L1_ETC_SPI_MB_TRANS_GW', layer: 'L1', owner: OWNER.HA, team: TEAM.BDA_TT, category: 'Nguồn cổng giao dịch',
+    desc: 'Giao dịch thu phí không dừng (ETC) qua cổng SPI: trạm, làn, biển số, đồng bộ eGate',
+    partition: 'daily', mode: 'append', readyBy: '05:30', created: 575, s: scores(96, 95, 95, 99, 93, 96), profiledAt: at(0, '06:07') },
+  { id: 'ds-017', name: 'L1_CDCN_CUSTOMER_SERVICE_SPI_TRANS_GW', layer: 'L1', owner: OWNER.HA, team: TEAM.BDA_TT, category: 'Nguồn cổng giao dịch',
+    desc: 'Log gọi API dịch vụ khách hàng của CDCN qua cổng SPI',
+    partition: 'daily', mode: 'append', readyBy: '05:30', created: 380, s: scores(98, 96, 96, 99, 95, 98), profiledAt: at(0, '06:08') },
+]
+
+const SOURCE_TABLES: DataSource[] = SOURCE_DEFS.map(d => ({
+  id: d.id, name: d.name, tableName: d.name, type: 'database', description: d.desc,
+  schema: d.layer === 'L1' ? 'bi_raw_zone' : 'bi_business_zone',
+  status: 'active', owner: d.owner, team: d.team, category: d.category,
+  rowCount: TABLE_PROFILE_ROWS[d.name], lastProfiled: d.profiledAt,
+  ...d.s,
+  createdAt: at(d.created, '10:00'), updatedAt: d.profiledAt,
+  moduleType: 'source', dataRequiredByTime: d.readyBy,
+  syncSource: 'sqlwf', partitionBy: d.partition, mode: d.mode,
+  area: d.layer === 'L1' ? 'bi_raw_zone' : 'bi_business_zone',
+  hdfsLayer: d.layer, columns: TABLE_COLUMNS[d.name],
+}))
+
+const REPORTS_AND_KPIS: DataSource[] = [
   {
-    id: 'ds-001', name: 'KH_KHACHHANG', type: 'database', schema: 'CORE',
-    tableName: 'KH_KHACHHANG', description: 'Bảng thông tin khách hàng cá nhân và doanh nghiệp',
-    status: 'active', owner: 'Nguyễn Thị Lan', team: 'Nhóm Khách hàng', category: 'KH',
-    rowCount: 1250000, lastProfiled: '2026-03-28T08:30:00', overallScore: 82,
-    dimensionScores: { completeness: 91, validity: 85, consistency: 78, uniqueness: 95, accuracy: 76, timeliness: 88 },
-    createdAt: '2024-01-15T00:00:00', updatedAt: '2026-03-28T08:30:00',
-    moduleType: 'source', dataRequiredByTime: '08:00'
+    id: 'ds-018', name: 'RPT_VTM_GIAO_DICH_NGAY', tableName: 'RPT_VTM_GIAO_DICH_NGAY', type: 'sql', schema: 'bi_business_zone',
+    description: 'PYC_31842 - Báo cáo số lượng, giá trị giao dịch Viettel Money theo ngày, dịch vụ, nguồn tiền, kênh cấp 1',
+    status: 'active', owner: OWNER.HA, team: TEAM.BDA_TT, category: 'Báo cáo ngày',
+    rowCount: 18426, lastProfiled: at(0, '07:46'), ...scores(97, 96, 96, 99, 95, 95),
+    createdAt: at(260, '14:00'), updatedAt: at(0, '07:46'), moduleType: 'report', sourceTableIds: ['ds-001'],
+    dataRequiredByTime: '08:00', syncSource: 'sqlwf', partitionBy: 'daily', mode: 'overwrite', area: 'bi_business_zone', hdfsLayer: 'L6',
+    columns: ['NGAY_GD', 'SERVICE_CODE', 'SERVICE_NAME', 'MONEY_SOURCE', 'KENH_CAP_1', 'SL_GD', 'SL_GD_THANH_CONG', 'TONG_GTGD', 'TONG_PHI', 'SL_KH_PHAT_SINH', 'PARTITION_DATE'],
   },
   {
-    id: 'ds-002', name: 'GD_GIAODICH', type: 'database', schema: 'CORE',
-    tableName: 'GD_GIAODICH', description: 'Lịch sử giao dịch tài chính của khách hàng',
-    status: 'active', owner: 'Trần Văn Minh', team: 'Nhóm Giao dịch', category: 'GD',
-    rowCount: 45000000, lastProfiled: '2026-03-28T06:00:00', overallScore: 74,
-    dimensionScores: { completeness: 88, validity: 72, consistency: 65, uniqueness: 99, accuracy: 68, timeliness: 55 },
-    createdAt: '2024-01-15T00:00:00', updatedAt: '2026-03-28T06:00:00',
-    moduleType: 'source', dataRequiredByTime: '07:00'
+    id: 'ds-019', name: 'RPT_VTM_KH_MOI_NGAY', tableName: 'RPT_VTM_KH_MOI_NGAY', type: 'sql', schema: 'bi_business_zone',
+    description: 'PYC_32107 - Báo cáo khách hàng mở mới, định danh thành công theo ngày và kênh chốt',
+    status: 'active', owner: OWNER.DUC_ANH, team: TEAM.BDA_KH, category: 'Báo cáo ngày',
+    rowCount: 2214, lastProfiled: at(0, '08:34'), ...scores(95, 95, 94, 99, 93, 96),
+    createdAt: at(214, '09:30'), updatedAt: at(0, '08:34'), moduleType: 'report', sourceTableIds: ['ds-002', 'ds-004'],
+    dataRequiredByTime: '08:30', syncSource: 'sqlwf', partitionBy: 'daily', mode: 'overwrite', area: 'bi_business_zone', hdfsLayer: 'L6',
+    columns: ['NGAY_BC', 'LATCHED_CHANNEL', 'KENH_CAP_1', 'KENH_CAP_2', 'SL_KH_MO_MOI', 'SL_KH_DINH_DANH', 'SL_KH_LIEN_KET_NH', 'PARTITION_DATE'],
   },
   {
-    id: 'ds-003', name: 'TK_TAIKHOAN', type: 'database', schema: 'CORE',
-    tableName: 'TK_TAIKHOAN', description: 'Thông tin tài khoản thanh toán và tiết kiệm',
-    status: 'active', owner: 'Lê Thị Hoa', team: 'Nhóm Sản phẩm', category: 'TK',
-    rowCount: 2100000, lastProfiled: '2026-03-28T07:15:00', overallScore: 88,
-    dimensionScores: { completeness: 95, validity: 90, consistency: 85, uniqueness: 98, accuracy: 82, timeliness: 79 },
-    createdAt: '2024-01-15T00:00:00', updatedAt: '2026-03-28T07:15:00',
-    moduleType: 'source', dataRequiredByTime: '08:00'
+    id: 'ds-020', name: 'RPT_DOI_SOAT_BCCS_GW_NGAY', tableName: 'RPT_DOI_SOAT_BCCS_GW_NGAY', type: 'sql', schema: 'bi_business_zone',
+    description: 'PYC_30955 - Đối soát số lượng, giá trị giao dịch giữa cổng BCCS (2 cụm) và bảng giao dịch hợp nhất L2',
+    status: 'active', owner: OWNER.HA, team: TEAM.BDA_TT, category: 'Đối soát',
+    rowCount: 186, lastProfiled: at(0, '09:12'), ...scores(96, 95, 94, 99, 96, 93),
+    createdAt: at(301, '16:20'), updatedAt: at(0, '09:12'), moduleType: 'report', sourceTableIds: ['ds-012', 'ds-013', 'ds-001'],
+    dataRequiredByTime: '09:00', syncSource: 'sqlwf', partitionBy: 'daily', mode: 'overwrite', area: 'bi_business_zone', hdfsLayer: 'L6',
+    columns: ['NGAY_DOI_SOAT', 'PROCESS_CODE', 'SL_GD_GW', 'TONG_TIEN_GW', 'SL_GD_L2', 'TONG_TIEN_L2', 'CHENH_LECH_SL', 'CHENH_LECH_TIEN', 'PARTITION_DATE'],
   },
   {
-    id: 'ds-004', name: 'SP_SANPHAM', type: 'database', schema: 'CORE',
-    tableName: 'SP_SANPHAM', description: 'Danh mục sản phẩm và dịch vụ ngân hàng',
-    status: 'active', owner: 'Phạm Quốc Hùng', team: 'Nhóm Sản phẩm', category: 'SP',
-    rowCount: 850, lastProfiled: '2026-03-27T14:00:00', overallScore: 95,
-    dimensionScores: { completeness: 98, validity: 96, consistency: 94, uniqueness: 100, accuracy: 93, timeliness: 91 },
-    createdAt: '2024-01-15T00:00:00', updatedAt: '2026-03-27T14:00:00',
-    moduleType: 'source'
+    id: 'ds-021', name: 'KPI_VTM_GTGD_THANG', tableName: 'KPI_VTM_GTGD_THANG', type: 'sql', schema: 'bi_business_zone',
+    description: 'Tổng giá trị giao dịch thành công Viettel Money trong tháng (tỷ đồng)',
+    status: 'active', owner: OWNER.ANH, team: TEAM.DA, category: 'Chỉ tiêu tháng',
+    rowCount: 36, lastProfiled: at(0, '09:40'), ...scores(97, 96, 95, 99, 94, 96),
+    createdAt: at(190, '10:00'), updatedAt: at(0, '09:40'), moduleType: 'kpi', sourceTableIds: ['ds-018'], periodType: 'monthly',
+    kpiFormula: "SUM(TONG_GTGD) / 1e9 WHERE NGAY_GD thuộc tháng", childKpiIds: ['ds-022', 'ds-023', 'ds-024'], dataRequiredByTime: '10:00',
+    syncSource: 'sqlwf', partitionBy: 'monthly', mode: 'overwrite', area: 'bi_business_zone', hdfsLayer: 'L6',
   },
   {
-    id: 'ds-005', name: 'HOP_DONG', type: 'database', schema: 'CORE',
-    tableName: 'HOP_DONG', description: 'Thông tin hợp đồng vay và tiền gửi',
-    status: 'active', owner: 'Nguyễn Thị Lan', team: 'Nhóm Tín dụng', category: 'KH',
-    rowCount: 380000, lastProfiled: '2026-03-28T05:00:00', overallScore: 71,
-    dimensionScores: { completeness: 78, validity: 70, consistency: 62, uniqueness: 97, accuracy: 65, timeliness: 58 },
-    createdAt: '2024-01-15T00:00:00', updatedAt: '2026-03-28T05:00:00',
-    moduleType: 'source'
+    id: 'ds-022', name: 'KPI_VTM_GTGD_CHUYEN_TIEN', tableName: 'KPI_VTM_GTGD_CHUYEN_TIEN', type: 'sql', schema: 'bi_business_zone',
+    description: 'Giá trị giao dịch chuyển tiền (ví - ví, ví - ngân hàng) trong tháng',
+    status: 'active', owner: OWNER.ANH, team: TEAM.DA, category: 'Chỉ tiêu tháng',
+    rowCount: 72, lastProfiled: at(0, '09:41'), ...scores(96, 96, 95, 99, 93, 96),
+    createdAt: at(190, '10:00'), updatedAt: at(0, '09:41'), moduleType: 'kpi', sourceTableIds: ['ds-018'], periodType: 'monthly',
+    kpiFormula: "SUM(TONG_GTGD) WHERE SERVICE_CODE IN ('TRANSFER_P2P','TRANSFER_BANK')", parentKpiId: 'ds-021',
+    syncSource: 'sqlwf', partitionBy: 'monthly', mode: 'overwrite', area: 'bi_business_zone', hdfsLayer: 'L6',
   },
   {
-    id: 'ds-006', name: 'BAO_CAO_NGAY', type: 'sql', schema: 'REPORT',
-    tableName: 'BAO_CAO_NGAY', description: 'Báo cáo tổng hợp số liệu hàng ngày từ bảng giao dịch và tài khoản',
-    status: 'waiting_data', owner: 'Trần Văn Minh', team: 'Nhóm Báo cáo', category: 'BC',
-    rowCount: 12500, lastProfiled: '2026-03-28T09:00:00', overallScore: 63,
-    dimensionScores: { completeness: 70, validity: 65, consistency: 58, uniqueness: 85, accuracy: 55, timeliness: 47 },
-    createdAt: '2024-02-01T00:00:00', updatedAt: '2026-03-28T09:00:00',
-    moduleType: 'report', sourceTableIds: ['ds-002', 'ds-003'], dataRequiredByTime: '10:00'
+    id: 'ds-023', name: 'KPI_VTM_GTGD_THANH_TOAN', tableName: 'KPI_VTM_GTGD_THANH_TOAN', type: 'sql', schema: 'bi_business_zone',
+    description: 'Giá trị giao dịch thanh toán (hoá đơn, QR, ETC, nạp tiền điện thoại) trong tháng',
+    status: 'active', owner: OWNER.ANH, team: TEAM.DA, category: 'Chỉ tiêu tháng',
+    rowCount: 144, lastProfiled: at(0, '09:41'), ...scores(97, 96, 96, 99, 95, 96),
+    createdAt: at(190, '10:00'), updatedAt: at(0, '09:41'), moduleType: 'kpi', sourceTableIds: ['ds-018'], periodType: 'monthly',
+    kpiFormula: "SUM(TONG_GTGD) WHERE SERVICE_CODE IN ('BILL_ELECTRIC','QR_PAYMENT','ETC_TOLL','TOPUP_MOBILE')", parentKpiId: 'ds-021',
+    syncSource: 'sqlwf', partitionBy: 'monthly', mode: 'overwrite', area: 'bi_business_zone', hdfsLayer: 'L6',
   },
   {
-    id: 'ds-007', name: 'DM_TIENTE', type: 'database', schema: 'DM',
-    tableName: 'DM_TIENTE', description: 'Danh mục tiền tệ và tỷ giá',
-    status: 'active', owner: 'Lê Thị Hoa', team: 'Nhóm Quản trị dữ liệu', category: 'DM',
-    rowCount: 180, lastProfiled: '2026-03-25T10:00:00', overallScore: 97,
-    dimensionScores: { completeness: 100, validity: 98, consistency: 97, uniqueness: 100, accuracy: 96, timeliness: 93 },
-    createdAt: '2024-01-15T00:00:00', updatedAt: '2026-03-25T10:00:00',
-    moduleType: 'source'
+    id: 'ds-024', name: 'KPI_VTM_GTGD_NAP_RUT', tableName: 'KPI_VTM_GTGD_NAP_RUT', type: 'sql', schema: 'bi_business_zone',
+    description: 'Giá trị nạp tiền vào ví và rút tiền về ngân hàng trong tháng',
+    status: 'active', owner: OWNER.ANH, team: TEAM.DA, category: 'Chỉ tiêu tháng',
+    rowCount: 72, lastProfiled: at(0, '09:42'), ...scores(96, 95, 94, 99, 92, 96),
+    createdAt: at(190, '10:00'), updatedAt: at(0, '09:42'), moduleType: 'kpi', sourceTableIds: ['ds-018'], periodType: 'monthly',
+    kpiFormula: "SUM(TONG_GTGD) WHERE SERVICE_CODE IN ('CASHIN_BANK','CASHOUT_BANK')", parentKpiId: 'ds-021',
+    syncSource: 'sqlwf', partitionBy: 'monthly', mode: 'overwrite', area: 'bi_business_zone', hdfsLayer: 'L6',
   },
   {
-    id: 'ds-008', name: 'DM_CHINHANH', type: 'database', schema: 'DM',
-    tableName: 'DM_CHINHANH', description: 'Danh mục chi nhánh và phòng giao dịch',
-    status: 'active', owner: 'Phạm Quốc Hùng', team: 'Nhóm Quản trị dữ liệu', category: 'DM',
-    rowCount: 320, lastProfiled: '2026-03-26T10:00:00', overallScore: 94,
-    dimensionScores: { completeness: 97, validity: 95, consistency: 92, uniqueness: 100, accuracy: 91, timeliness: 90 },
-    createdAt: '2024-01-15T00:00:00', updatedAt: '2026-03-26T10:00:00',
-    moduleType: 'source'
-  },
-  {
-    id: 'ds-009', name: 'KH_NHOM_KH', type: 'database', schema: 'CORE',
-    tableName: 'KH_NHOM_KH', description: 'Phân nhóm khách hàng theo tiêu chí kinh doanh',
-    status: 'active', owner: 'Nguyễn Thị Lan', team: 'Nhóm Khách hàng', category: 'KH',
-    rowCount: 45000, lastProfiled: '2026-03-27T08:00:00', overallScore: 79,
-    dimensionScores: { completeness: 85, validity: 80, consistency: 75, uniqueness: 92, accuracy: 72, timeliness: 70 },
-    createdAt: '2024-01-15T00:00:00', updatedAt: '2026-03-27T08:00:00',
-    moduleType: 'source'
-  },
-  {
-    id: 'ds-010', name: 'BIEU_PHI', type: 'database', schema: 'CORE',
-    tableName: 'BIEU_PHI', description: 'Biểu phí dịch vụ và lãi suất sản phẩm',
-    status: 'active', owner: 'Lê Thị Hoa', team: 'Nhóm Sản phẩm', category: 'SP',
-    rowCount: 2200, lastProfiled: '2026-03-27T11:00:00', overallScore: 86,
-    dimensionScores: { completeness: 92, validity: 88, consistency: 83, uniqueness: 95, accuracy: 80, timeliness: 77 },
-    createdAt: '2024-01-15T00:00:00', updatedAt: '2026-03-27T11:00:00',
-    moduleType: 'source'
-  },
-  {
-    id: 'ds-011', name: 'LOG_GIAODICH', type: 'database', schema: 'LOG',
-    tableName: 'LOG_GIAODICH', description: 'Log chi tiết các giao dịch trực tuyến',
-    status: 'error', owner: 'Trần Văn Minh', team: 'Nhóm Giao dịch', category: 'GD',
-    rowCount: 125000000, lastProfiled: '2026-03-27T22:00:00', overallScore: 55,
-    dimensionScores: { completeness: 65, validity: 58, consistency: 48, uniqueness: 78, accuracy: 50, timeliness: 32 },
-    createdAt: '2024-03-01T00:00:00', updatedAt: '2026-03-27T22:00:00',
-    moduleType: 'source', dataRequiredByTime: '07:00'
-  },
-  {
-    id: 'ds-012', name: 'QUAN_LY_RR', type: 'sql', schema: 'RISK',
-    tableName: 'QUAN_LY_RR', description: 'Báo cáo quản lý rủi ro tín dụng và thị trường, tổng hợp từ bảng khách hàng và hợp đồng',
-    status: 'active', owner: 'Phạm Quốc Hùng', team: 'Nhóm Rủi ro', category: 'QTRI',
-    rowCount: 95000, lastProfiled: '2026-03-28T04:00:00', overallScore: 68,
-    dimensionScores: { completeness: 75, validity: 68, consistency: 62, uniqueness: 88, accuracy: 58, timeliness: 60 },
-    moduleType: 'report', sourceTableIds: ['ds-001', 'ds-005'],
-    createdAt: '2024-02-15T00:00:00', updatedAt: '2026-03-28T04:00:00'
-  },
-  {
-    id: 'ds-013', name: 'PHAN_QUYEN', type: 'database', schema: 'SECURITY',
-    tableName: 'PHAN_QUYEN', description: 'Phân quyền truy cập hệ thống theo vai trò',
-    status: 'active', owner: 'Nguyễn Thị Lan', team: 'Nhóm Bảo mật', category: 'QTRI',
-    rowCount: 15000, lastProfiled: '2026-03-26T16:00:00', overallScore: 90,
-    dimensionScores: { completeness: 96, validity: 92, consistency: 88, uniqueness: 99, accuracy: 85, timeliness: 84 },
-    createdAt: '2024-01-15T00:00:00', updatedAt: '2026-03-26T16:00:00',
-    moduleType: 'source'
-  },
-  {
-    id: 'ds-014', name: 'LICH_SU_GD_TONG', type: 'file', schema: 'ARCHIVE',
-    tableName: 'LICH_SU_GD_TONG', description: 'Lưu trữ lịch sử giao dịch tổng hợp theo tháng',
-    status: 'inactive', owner: 'Trần Văn Minh', team: 'Nhóm Lưu trữ', category: 'GD',
-    rowCount: 500000000, lastProfiled: '2026-02-28T00:00:00', overallScore: 72,
-    dimensionScores: { completeness: 80, validity: 75, consistency: 68, uniqueness: 90, accuracy: 65, timeliness: 53 },
-    createdAt: '2023-06-01T00:00:00', updatedAt: '2026-02-28T00:00:00',
-    moduleType: 'source'
-  },
-  {
-    id: 'ds-015', name: 'KPI_KINHDOANH', type: 'sql', schema: 'REPORT',
-    tableName: 'KPI_KINHDOANH', description: 'Chỉ tiêu KPI kinh doanh theo chi nhánh và sản phẩm',
-    status: 'waiting_data', owner: 'Lê Thị Hoa', team: 'Nhóm Báo cáo', category: 'BC',
-    rowCount: 8500, lastProfiled: '2026-03-28T07:00:00', overallScore: 77,
-    dimensionScores: { completeness: 83, validity: 78, consistency: 72, uniqueness: 95, accuracy: 70, timeliness: 63 },
-    createdAt: '2024-04-01T00:00:00', updatedAt: '2026-03-28T07:00:00',
-    moduleType: 'kpi', sourceTableIds: ['ds-006'], periodType: 'monthly', kpiFormula: 'SUM(doanh_thu) / COUNT(chi_nhanh)',
-    childKpiIds: ['ds-016', 'ds-017', 'ds-018', 'ds-019'],
-  },
-  // --- 4 KPI con ---
-  {
-    id: 'ds-016', name: 'KPI_DOANHTHU_CN', type: 'sql', schema: 'REPORT',
-    tableName: 'KPI_DOANHTHU_CN', description: 'KPI doanh thu chi nhánh — tổng hợp từ BAO_CAO_NGAY theo từng chi nhánh',
-    status: 'active', owner: 'Lê Thị Hoa', team: 'Nhóm Báo cáo', category: 'BC',
-    rowCount: 3200, lastProfiled: '2026-03-28T07:10:00', overallScore: 85,
-    dimensionScores: { completeness: 90, validity: 82, consistency: 80, uniqueness: 96, accuracy: 78, timeliness: 84 },
-    createdAt: '2024-04-01T00:00:00', updatedAt: '2026-03-28T07:10:00',
-    moduleType: 'kpi', sourceTableIds: ['ds-006'], periodType: 'monthly', kpiFormula: 'SUM(doanh_thu) GROUP BY chi_nhanh',
-    parentKpiId: 'ds-015',
-  },
-  {
-    id: 'ds-017', name: 'KPI_DOANHTHU_ONLINE', type: 'sql', schema: 'REPORT',
-    tableName: 'KPI_DOANHTHU_ONLINE', description: 'KPI doanh thu kênh online — tổng hợp giao dịch qua app/web',
-    status: 'active', owner: 'Lê Thị Hoa', team: 'Nhóm Báo cáo', category: 'BC',
-    rowCount: 5100, lastProfiled: '2026-03-28T07:12:00', overallScore: 91,
-    dimensionScores: { completeness: 95, validity: 88, consistency: 90, uniqueness: 98, accuracy: 85, timeliness: 90 },
-    createdAt: '2024-04-01T00:00:00', updatedAt: '2026-03-28T07:12:00',
-    moduleType: 'kpi', sourceTableIds: ['ds-006'], periodType: 'monthly', kpiFormula: 'SUM(doanh_thu) WHERE kenh = "online"',
-    parentKpiId: 'ds-015',
-  },
-  {
-    id: 'ds-018', name: 'KPI_CHIPHI', type: 'sql', schema: 'REPORT',
-    tableName: 'KPI_CHIPHI', description: 'KPI chi phí hoạt động — tổng hợp từ bảng chi phí và hợp đồng',
-    status: 'active', owner: 'Phạm Quốc Hùng', team: 'Nhóm Tài chính', category: 'TC',
-    rowCount: 4200, lastProfiled: '2026-03-28T07:15:00', overallScore: 73,
-    dimensionScores: { completeness: 78, validity: 70, consistency: 68, uniqueness: 92, accuracy: 65, timeliness: 65 },
-    createdAt: '2024-04-01T00:00:00', updatedAt: '2026-03-28T07:15:00',
-    moduleType: 'kpi', sourceTableIds: ['ds-012'], periodType: 'monthly', kpiFormula: 'SUM(chi_phi) GROUP BY loai_cp',
-    parentKpiId: 'ds-015',
-  },
-  {
-    id: 'ds-019', name: 'KPI_LOINHUAN', type: 'sql', schema: 'REPORT',
-    tableName: 'KPI_LOINHUAN', description: 'KPI lợi nhuận ròng — doanh thu trừ chi phí, tổng hợp từ KPI con',
-    status: 'active', owner: 'Lê Thị Hoa', team: 'Nhóm Báo cáo', category: 'BC',
-    rowCount: 1500, lastProfiled: '2026-03-28T07:20:00', overallScore: 68,
-    dimensionScores: { completeness: 75, validity: 65, consistency: 60, uniqueness: 90, accuracy: 62, timeliness: 58 },
-    createdAt: '2024-04-01T00:00:00', updatedAt: '2026-03-28T07:20:00',
-    moduleType: 'kpi', sourceTableIds: ['ds-006', 'ds-012'], periodType: 'monthly', kpiFormula: 'SUM(doanh_thu) - SUM(chi_phi)',
-    parentKpiId: 'ds-015',
+    id: 'ds-025', name: 'KPI_VTM_KH_HOAT_DONG_THANG', tableName: 'KPI_VTM_KH_HOAT_DONG_THANG', type: 'sql', schema: 'bi_business_zone',
+    description: 'Số khách hàng có ít nhất 1 giao dịch tài chính thành công trong tháng (MAU)',
+    status: 'active', owner: OWNER.ANH, team: TEAM.DA, category: 'Chỉ tiêu tháng',
+    rowCount: 36, lastProfiled: at(0, '09:44'), ...scores(98, 97, 96, 99, 95, 96),
+    createdAt: at(176, '10:00'), updatedAt: at(0, '09:44'), moduleType: 'kpi', sourceTableIds: ['ds-018', 'ds-019'], periodType: 'monthly',
+    kpiFormula: "COUNT(DISTINCT customer_code_vt) WHERE trans_status = '1'", dataRequiredByTime: '10:00',
+    syncSource: 'sqlwf', partitionBy: 'monthly', mode: 'overwrite', area: 'bi_business_zone', hdfsLayer: 'L6',
   },
 ]
 
+// Ngưỡng riêng cho bảng giao dịch trọng yếu
+SOURCE_TABLES[0].thresholdOverrides = {
+  completeness: { warning: 97, critical: 94 },
+  uniqueness: { warning: 99, critical: 97 },
+  timeliness: { warning: 95, critical: 90 },
+}
+
+export const mockDataSources: DataSource[] = [...SOURCE_TABLES, ...REPORTS_AND_KPIS]
+
+const T = Object.fromEntries(mockDataSources.map(d => [d.id, d.name])) as Record<string, string>
+
+// ════════════════════════════════════════════════════════════════════════════
+// Quy tắc chất lượng (điểm = % bản ghi đạt; ngưỡng: cảnh báo khi < W, không đạt khi < C)
+// ════════════════════════════════════════════════════════════════════════════
+
+let ruleSeq = 0
+function rule(
+  tableId: string, dimension: QualityDimension, name: string, description: string,
+  metricConfig: MetricConfig, score: number, warning: number, critical: number,
+  createdBy: string, runDaysAgo = 0, runAt = '06:50', createdDaysAgo = 150,
+): QualityRule {
+  ruleSeq += 1
+  const lastResult: RuleResultStatus = score >= warning ? 'pass' : score >= critical ? 'warning' : 'fail'
+  const columnName = metricConfig.column ?? metricConfig.sourceColumn
+  return {
+    id: `r-${String(ruleSeq).padStart(3, '0')}`, name, description, dimension, tableId, tableName: T[tableId],
+    ...(columnName ? { columnName } : {}), metricConfig,
+    threshold: { warning, critical }, status: 'active',
+    lastRunAt: at(runDaysAgo, runAt), lastResult, lastScore: score,
+    createdBy, createdAt: at(createdDaysAgo + (ruleSeq % 9) * 3, '14:30'),
+  }
+}
+
+const TX = 'ds-001'
 export const mockRules: QualityRule[] = [
-  // Completeness rules
-  { id: 'r-001', name: 'KH - CMND/CCCD không được null', description: 'Số CMND/CCCD phải có giá trị cho tất cả khách hàng cá nhân', dimension: 'completeness', tableId: 'ds-001', tableName: 'KH_KHACHHANG', columnName: 'CMND_CCCD', metricConfig: { metricType: 'not_null', column: 'CMND_CCCD' }, threshold: { warning: 1, critical: 5 }, status: 'active', lastRunAt: '2026-03-28T08:30:00', lastResult: 'pass', lastScore: 98.5, createdBy: 'Nguyễn Thị Lan', createdAt: '2024-02-01T00:00:00' },
-  { id: 'r-002', name: 'KH - Ngày sinh không được null', description: 'Ngày sinh phải được điền đầy đủ', dimension: 'completeness', tableId: 'ds-001', tableName: 'KH_KHACHHANG', columnName: 'NGAY_SINH', metricConfig: { metricType: 'not_null', column: 'NGAY_SINH' }, threshold: { warning: 2, critical: 10 }, status: 'active', lastRunAt: '2026-03-28T08:30:00', lastResult: 'warning', lastScore: 94.2, createdBy: 'Nguyễn Thị Lan', createdAt: '2024-02-01T00:00:00' },
-  { id: 'r-003', name: 'GD - Số tiền giao dịch không được null', description: 'Mọi giao dịch phải có giá trị số tiền', dimension: 'completeness', tableId: 'ds-002', tableName: 'GD_GIAODICH', columnName: 'SO_TIEN', metricConfig: { metricType: 'not_null', column: 'SO_TIEN' }, threshold: { warning: 0.1, critical: 1 }, status: 'active', lastRunAt: '2026-03-28T06:00:00', lastResult: 'pass', lastScore: 99.9, createdBy: 'Trần Văn Minh', createdAt: '2024-02-01T00:00:00' },
-  { id: 'r-004', name: 'HĐ - Ngày hiệu lực không được null', description: 'Hợp đồng phải có ngày bắt đầu hiệu lực', dimension: 'completeness', tableId: 'ds-005', tableName: 'HOP_DONG', columnName: 'NGAY_HIEU_LUC', metricConfig: { metricType: 'not_null', column: 'NGAY_HIEU_LUC' }, threshold: { warning: 1, critical: 5 }, status: 'active', lastRunAt: '2026-03-28T05:00:00', lastResult: 'warning', lastScore: 96.8, createdBy: 'Nguyễn Thị Lan', createdAt: '2024-02-15T00:00:00' },
-  { id: 'r-005', name: 'TK - Số tài khoản không được null', description: 'Mọi tài khoản phải có số tài khoản', dimension: 'completeness', tableId: 'ds-003', tableName: 'TK_TAIKHOAN', columnName: 'SO_TAIKHOAN', metricConfig: { metricType: 'not_null', column: 'SO_TAIKHOAN' }, threshold: { warning: 0, critical: 1 }, status: 'active', lastRunAt: '2026-03-28T07:15:00', lastResult: 'pass', lastScore: 100, createdBy: 'Lê Thị Hoa', createdAt: '2024-02-01T00:00:00' },
-  // Validity rules
-  { id: 'r-006', name: 'KH - Email đúng định dạng', description: 'Email phải đúng định dạng user@domain.com', dimension: 'validity', tableId: 'ds-001', tableName: 'KH_KHACHHANG', columnName: 'EMAIL', metricConfig: { metricType: 'format_regex', column: 'EMAIL', pattern: '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$' }, threshold: { warning: 5, critical: 15 }, status: 'active', lastRunAt: '2026-03-28T08:30:00', lastResult: 'warning', lastScore: 87.3, createdBy: 'Nguyễn Thị Lan', createdAt: '2024-02-01T00:00:00' },
-  { id: 'r-007', name: 'KH - Số điện thoại đúng định dạng', description: 'SĐT phải là 10 chữ số bắt đầu bằng 0', dimension: 'validity', tableId: 'ds-001', tableName: 'KH_KHACHHANG', columnName: 'SO_DIEN_THOAI', metricConfig: { metricType: 'format_regex', column: 'SO_DIEN_THOAI', pattern: '^0[0-9]{9}$' }, threshold: { warning: 3, critical: 10 }, status: 'active', lastRunAt: '2026-03-28T08:30:00', lastResult: 'fail', lastScore: 78.5, createdBy: 'Nguyễn Thị Lan', createdAt: '2024-02-01T00:00:00' },
-  { id: 'r-008', name: 'GD - Số tiền phải dương', description: 'Giá trị giao dịch phải lớn hơn 0', dimension: 'validity', tableId: 'ds-002', tableName: 'GD_GIAODICH', columnName: 'SO_TIEN', metricConfig: { metricType: 'value_range', column: 'SO_TIEN', minValue: 1 }, threshold: { warning: 0.1, critical: 0.5 }, status: 'active', lastRunAt: '2026-03-28T06:00:00', lastResult: 'pass', lastScore: 99.8, createdBy: 'Trần Văn Minh', createdAt: '2024-02-01T00:00:00' },
-  { id: 'r-009', name: 'HĐ - Ngày kết thúc sau ngày bắt đầu', description: 'NGAY_KET_THUC phải lớn hơn NGAY_HIEU_LUC', dimension: 'consistency', tableId: 'ds-005', tableName: 'HOP_DONG', metricConfig: { metricType: 'custom_expression', expression: 'NGAY_KET_THUC > NGAY_HIEU_LUC' }, threshold: { warning: 0, critical: 1 }, status: 'active', lastRunAt: '2026-03-28T05:00:00', lastResult: 'warning', lastScore: 97.2, createdBy: 'Nguyễn Thị Lan', createdAt: '2024-02-15T00:00:00' },
-  { id: 'r-010', name: 'TK - Loại tài khoản hợp lệ', description: 'LOAI_TK phải nằm trong danh mục hợp lệ', dimension: 'validity', tableId: 'ds-003', tableName: 'TK_TAIKHOAN', columnName: 'LOAI_TK', metricConfig: { metricType: 'allowed_values', column: 'LOAI_TK', allowedValues: ['THANH_TOAN', 'TIET_KIEM', 'TICH_LUY', 'DAU_TU'] }, threshold: { warning: 1, critical: 5 }, status: 'active', lastRunAt: '2026-03-28T07:15:00', lastResult: 'pass', lastScore: 99.5, createdBy: 'Lê Thị Hoa', createdAt: '2024-02-01T00:00:00' },
-  // Consistency rules
-  { id: 'r-011', name: 'GD - Tổng giao dịch khớp số dư', description: 'Tổng tiền vào - ra phải khớp với biến động số dư', dimension: 'consistency', tableId: 'ds-002', tableName: 'GD_GIAODICH', metricConfig: { metricType: 'custom_expression', expression: 'ABS(SUM(SO_TIEN_VAO) - SUM(SO_TIEN_RA) - SUM(BIEN_DONG_SO_DU)) / NULLIF(SUM(ABS(BIEN_DONG_SO_DU)), 0) * 100 <= 0.1' }, threshold: { warning: 0.01, critical: 0.1 }, status: 'active', lastRunAt: '2026-03-28T06:00:00', lastResult: 'fail', lastScore: 65.0, createdBy: 'Trần Văn Minh', createdAt: '2024-03-01T00:00:00' },
-  { id: 'r-012', name: 'KH - Ngày sinh hợp lệ (tuổi 18-100)', description: 'Tuổi khách hàng phải trong khoảng 18-100', dimension: 'validity', tableId: 'ds-001', tableName: 'KH_KHACHHANG', columnName: 'NGAY_SINH', metricConfig: { metricType: 'value_range', column: 'NGAY_SINH', minValue: 18, maxValue: 100 }, threshold: { warning: 1, critical: 5 }, status: 'active', lastRunAt: '2026-03-28T08:30:00', lastResult: 'pass', lastScore: 99.2, createdBy: 'Nguyễn Thị Lan', createdAt: '2024-02-15T00:00:00' },
-  // Uniqueness rules
-  { id: 'r-013', name: 'KH - CMND không trùng lặp', description: 'Không được có 2 khách hàng cùng số CMND/CCCD', dimension: 'uniqueness', tableId: 'ds-001', tableName: 'KH_KHACHHANG', columnName: 'CMND_CCCD', metricConfig: { metricType: 'duplicate_single', column: 'CMND_CCCD' }, threshold: { warning: 0, critical: 10 }, status: 'active', lastRunAt: '2026-03-28T08:30:00', lastResult: 'pass', lastScore: 100, createdBy: 'Nguyễn Thị Lan', createdAt: '2024-02-01T00:00:00' },
-  { id: 'r-014', name: 'GD - Mã giao dịch không trùng', description: 'MA_GD phải là khóa chính duy nhất', dimension: 'uniqueness', tableId: 'ds-002', tableName: 'GD_GIAODICH', columnName: 'MA_GD', metricConfig: { metricType: 'duplicate_single', column: 'MA_GD' }, threshold: { warning: 0, critical: 1 }, status: 'active', lastRunAt: '2026-03-28T06:00:00', lastResult: 'pass', lastScore: 100, createdBy: 'Trần Văn Minh', createdAt: '2024-02-01T00:00:00' },
-  { id: 'r-015', name: 'TK - Số tài khoản không trùng', description: 'Mỗi số tài khoản chỉ xuất hiện 1 lần', dimension: 'uniqueness', tableId: 'ds-003', tableName: 'TK_TAIKHOAN', columnName: 'SO_TAIKHOAN', metricConfig: { metricType: 'duplicate_single', column: 'SO_TAIKHOAN' }, threshold: { warning: 0, critical: 1 }, status: 'active', lastRunAt: '2026-03-28T07:15:00', lastResult: 'pass', lastScore: 100, createdBy: 'Lê Thị Hoa', createdAt: '2024-02-01T00:00:00' },
-  // Accuracy rules
-  { id: 'r-016', name: 'KH - Mã khách hàng khớp danh mục', description: 'MA_KH phải tồn tại trong bảng danh mục khách hàng', dimension: 'accuracy', tableId: 'ds-002', tableName: 'GD_GIAODICH', columnName: 'MA_KH', metricConfig: { metricType: 'reference_match', sourceColumn: 'MA_KH', refTable: 'KH_KHACHHANG', refColumn: 'MA_KH' }, threshold: { warning: 0.1, critical: 1 }, status: 'active', lastRunAt: '2026-03-28T06:00:00', lastResult: 'warning', lastScore: 91.0, createdBy: 'Trần Văn Minh', createdAt: '2024-03-01T00:00:00' },
-  { id: 'r-017', name: 'GD - Mã chi nhánh khớp danh mục', description: 'MA_CHINHANH phải tồn tại trong DM_CHINHANH', dimension: 'accuracy', tableId: 'ds-002', tableName: 'GD_GIAODICH', columnName: 'MA_CHINHANH', metricConfig: { metricType: 'reference_match', sourceColumn: 'MA_CHINHANH', refTable: 'DM_CHINHANH', refColumn: 'MA_CHINHANH' }, threshold: { warning: 0, critical: 0.5 }, status: 'active', lastRunAt: '2026-03-28T06:00:00', lastResult: 'pass', lastScore: 99.7, createdBy: 'Trần Văn Minh', createdAt: '2024-02-15T00:00:00' },
-  // Timeliness rules
-  { id: 'r-018', name: 'BC - Báo cáo cập nhật đúng hạn', description: 'Dữ liệu báo cáo phải được cập nhật trước 8:00 hàng ngày', dimension: 'timeliness', tableId: 'ds-006', tableName: 'BAO_CAO_NGAY', columnName: 'THOI_GIAN_CAP_NHAT', metricConfig: { metricType: 'on_time', column: 'THOI_GIAN_CAP_NHAT', slaTime: '08:00', alertWindowMinutes: 30 }, threshold: { warning: 30, critical: 120 }, status: 'active', lastRunAt: '2026-03-28T09:00:00', lastResult: 'fail', lastScore: 47.0, createdBy: 'Trần Văn Minh', createdAt: '2024-03-01T00:00:00' },
-  { id: 'r-019', name: 'GD - Dữ liệu giao dịch realtime', description: 'Độ trễ dữ liệu giao dịch không quá 5 phút', dimension: 'timeliness', tableId: 'ds-002', tableName: 'GD_GIAODICH', columnName: 'THOI_GIAN_GD', metricConfig: { metricType: 'freshness', column: 'THOI_GIAN_GD', maxAge: 5, maxAgeUnit: 'minutes' }, threshold: { warning: 5, critical: 15 }, status: 'active', lastRunAt: '2026-03-28T06:00:00', lastResult: 'fail', lastScore: 55.0, createdBy: 'Trần Văn Minh', createdAt: '2024-03-01T00:00:00' },
-  { id: 'r-020', name: 'RR - Dữ liệu rủi ro cập nhật hàng ngày', description: 'Dữ liệu quản lý rủi ro phải được cập nhật mỗi ngày', dimension: 'timeliness', tableId: 'ds-012', tableName: 'QUAN_LY_RR', columnName: 'NGAY_CAP_NHAT', metricConfig: { metricType: 'freshness', column: 'NGAY_CAP_NHAT', maxAge: 1, maxAgeUnit: 'days' }, threshold: { warning: 1, critical: 2 }, status: 'active', lastRunAt: '2026-03-28T04:00:00', lastResult: 'warning', lastScore: 60.0, createdBy: 'Phạm Quốc Hùng', createdAt: '2024-04-01T00:00:00' },
-  // New metrics (12 added types)
-  { id: 'r-021', name: 'GD - Số dòng giao dịch trong ngưỡng', description: 'Tổng số giao dịch mỗi ngày phải nằm trong khoảng 1.000 – 5.000.000', dimension: 'completeness', tableId: 'ds-002', tableName: 'GD_GIAODICH', metricConfig: { metricType: 'row_count', minRows: 1000, maxRows: 5000000 }, threshold: { warning: 5, critical: 20 }, status: 'active', lastRunAt: '2026-03-28T06:00:00', lastResult: 'pass', lastScore: 98.0, createdBy: 'Trần Văn Minh', createdAt: '2025-01-10T00:00:00' },
-  { id: 'r-022', name: 'GD - Phủ ngày giao dịch liên tục 30 ngày', description: 'Bảng GD_GIAODICH phải có dữ liệu đủ cho 30 ngày gần nhất, không bị gián đoạn', dimension: 'completeness', tableId: 'ds-002', tableName: 'GD_GIAODICH', metricConfig: { metricType: 'time_coverage', timeColumn: 'NGAY_GD', granularity: 'day', coverageDays: 30, minCoveragePct: 95 }, threshold: { warning: 5, critical: 15 }, status: 'active', lastRunAt: '2026-03-28T06:00:00', lastResult: 'pass', lastScore: 96.7, createdBy: 'Trần Văn Minh', createdAt: '2025-01-10T00:00:00' },
-  { id: 'r-023', name: 'GD - Biến động số dòng theo tuần', description: 'Số dòng giao dịch không được thay đổi quá 30% so với tuần trước', dimension: 'completeness', tableId: 'ds-002', tableName: 'GD_GIAODICH', metricConfig: { metricType: 'volume_change', timeColumn: 'NGAY_GD', lookbackPeriod: 7, maxChangePct: 30 }, threshold: { warning: 20, critical: 50 }, status: 'active', lastRunAt: '2026-03-28T06:00:00', lastResult: 'warning', lastScore: 72.0, createdBy: 'Trần Văn Minh', createdAt: '2025-01-15T00:00:00' },
-  { id: 'r-024', name: 'KH - Tỷ lệ null email theo tháng', description: 'Tỷ lệ null cột EMAIL của khách hàng tạo mới không được vượt 20% mỗi tháng', dimension: 'completeness', tableId: 'ds-001', tableName: 'KH_KHACHHANG', columnName: 'EMAIL', metricConfig: { metricType: 'null_rate_by_period', column: 'EMAIL', timeColumn: 'NGAY_TAO', granularity: 'month', coverageDays: 90, maxNullPct: 20 }, threshold: { warning: 15, critical: 30 }, status: 'active', lastRunAt: '2026-03-28T08:30:00', lastResult: 'pass', lastScore: 91.5, createdBy: 'Nguyễn Thị Lan', createdAt: '2025-02-01T00:00:00' },
-  { id: 'r-025', name: 'KH - Email không chứa giá trị rác', description: 'Cột EMAIL không được chứa giá trị rác như TEST, FAKE, N/A', dimension: 'validity', tableId: 'ds-001', tableName: 'KH_KHACHHANG', columnName: 'EMAIL', metricConfig: { metricType: 'blacklist_pattern', column: 'EMAIL', blacklistPattern: 'TEST|FAKE|N/A|test@test|example\\.com' }, threshold: { warning: 0.5, critical: 2 }, status: 'active', lastRunAt: '2026-03-28T08:30:00', lastResult: 'warning', lastScore: 88.0, createdBy: 'Nguyễn Thị Lan', createdAt: '2025-02-01T00:00:00' },
-  { id: 'r-026', name: 'GD - Thống kê SO_TIEN trong khoảng hợp lý', description: 'Giá trị trung bình cột SO_TIEN phải nằm trong [100.000 – 50.000.000] đồng', dimension: 'accuracy', tableId: 'ds-002', tableName: 'GD_GIAODICH', columnName: 'SO_TIEN', metricConfig: { metricType: 'statistics_bound', column: 'SO_TIEN', statisticType: 'mean', minValue: 100000, maxValue: 50000000 }, threshold: { warning: 5, critical: 20 }, status: 'active', lastRunAt: '2026-03-28T06:00:00', lastResult: 'pass', lastScore: 95.0, createdBy: 'Trần Văn Minh', createdAt: '2025-02-15T00:00:00' },
-  { id: 'r-027', name: 'GD - Expression SO_TIEN hợp lệ', description: 'Ít nhất 99% dòng giao dịch phải có SO_TIEN > 0 và MA_TK không null', dimension: 'accuracy', tableId: 'ds-002', tableName: 'GD_GIAODICH', metricConfig: { metricType: 'expression_pct', expression: 'SO_TIEN > 0 AND MA_TK IS NOT NULL', minPassPct: 99 }, threshold: { warning: 1, critical: 5 }, status: 'active', lastRunAt: '2026-03-28T06:00:00', lastResult: 'pass', lastScore: 99.4, createdBy: 'Trần Văn Minh', createdAt: '2025-03-01T00:00:00' },
-  { id: 'r-028', name: 'TK - SO_DU bắt buộc khi tài khoản ACTIVE', description: 'Tài khoản có TRANG_THAI=ACTIVE bắt buộc phải có giá trị SO_DU', dimension: 'completeness', tableId: 'ds-003', tableName: 'TK_TAIKHOAN', columnName: 'SO_DU', metricConfig: { metricType: 'conditional_not_null', column: 'SO_DU', condition: "TRANG_THAI = 'ACTIVE'" }, threshold: { warning: 0.5, critical: 2 }, status: 'active', lastRunAt: '2026-03-28T07:15:00', lastResult: 'pass', lastScore: 99.8, createdBy: 'Lê Thị Hoa', createdAt: '2025-03-01T00:00:00' },
-  // Report-specific rules
-  { id: 'r-029', name: 'BC - Đối soát tổng giao dịch ngày', description: 'SUM(THUC_TE) của báo cáo ngày phải khớp SUM(SO_TIEN) bảng GD_GIAODICH (sai lệch ≤ 0.1%)', dimension: 'accuracy', tableId: 'ds-006', tableName: 'BAO_CAO_NGAY', metricConfig: { metricType: 'aggregate_reconciliation', sourceTableId: 'ds-002', sourceColumn: 'SO_TIEN', reportColumn: 'THUC_TE', tolerancePct: 0.1 }, threshold: { warning: 0.05, critical: 0.5 }, status: 'active', lastRunAt: '2026-03-28T09:00:00', lastResult: 'warning', lastScore: 92.5, createdBy: 'Trần Văn Minh', createdAt: '2025-04-01T00:00:00' },
-  { id: 'r-030', name: 'BC - Số dòng báo cáo khớp nguồn', description: 'Số dòng báo cáo ngày phải bằng COUNT(DISTINCT NGAY_GD) từ bảng giao dịch', dimension: 'consistency', tableId: 'ds-006', tableName: 'BAO_CAO_NGAY', metricConfig: { metricType: 'report_row_count_match', sourceTableId: 'ds-002', tolerancePct: 1 }, threshold: { warning: 1, critical: 5 }, status: 'active', lastRunAt: '2026-03-28T09:00:00', lastResult: 'pass', lastScore: 98.0, createdBy: 'Trần Văn Minh', createdAt: '2025-04-01T00:00:00' },
-  { id: 'r-031', name: 'BC - Cập nhật báo cáo đúng hạn', description: 'Báo cáo ngày phải được cập nhật trước 08:00 sáng', dimension: 'timeliness', tableId: 'ds-006', tableName: 'BAO_CAO_NGAY', metricConfig: { metricType: 'on_time', column: 'NGAY_BC', slaTime: '08:00', alertWindowMinutes: 30 }, threshold: { warning: 1, critical: 3 }, status: 'active', lastRunAt: '2026-03-28T09:00:00', lastResult: 'fail', lastScore: 55.0, createdBy: 'Trần Văn Minh', createdAt: '2025-04-01T00:00:00' },
-  { id: 'r-032', name: 'RR - Đối soát SUM rủi ro với nguồn', description: 'SUM(DIEM_RR) báo cáo rủi ro phải khớp với dữ liệu nguồn khách hàng và hợp đồng', dimension: 'accuracy', tableId: 'ds-012', tableName: 'QUAN_LY_RR', metricConfig: { metricType: 'aggregate_reconciliation', sourceTableId: 'ds-001', sourceColumn: 'DIEM_RR', reportColumn: 'DIEM_RR', tolerancePct: 0.5 }, threshold: { warning: 0.5, critical: 2 }, status: 'active', lastRunAt: '2026-03-28T04:00:00', lastResult: 'pass', lastScore: 96.0, createdBy: 'Phạm Quốc Hùng', createdAt: '2025-04-15T00:00:00' },
-  // KPI-specific rules
-  { id: 'r-033', name: 'KPI - Biến động chỉ tiêu ≤ 30%', description: 'Giá trị KPI kinh doanh không được biến động quá 30% so với kỳ trước', dimension: 'accuracy', tableId: 'ds-015', tableName: 'KPI_KINHDOANH', metricConfig: { metricType: 'kpi_variance', maxVariancePct: 30, column: 'TONG_TIEN' }, threshold: { warning: 20, critical: 50 }, status: 'active', lastRunAt: '2026-03-28T07:00:00', lastResult: 'warning', lastScore: 72.0, createdBy: 'Lê Thị Hoa', createdAt: '2025-05-01T00:00:00' },
-  { id: 'r-034', name: 'KPI - Đầy đủ kỳ tháng', description: 'Chỉ tiêu KPI phải có dữ liệu đủ cho tất cả chi nhánh trong kỳ tháng', dimension: 'completeness', tableId: 'ds-015', tableName: 'KPI_KINHDOANH', metricConfig: { metricType: 'time_coverage', timeColumn: 'NGAY', granularity: 'month', minCoveragePct: 95 }, threshold: { warning: 5, critical: 15 }, status: 'active', lastRunAt: '2026-03-28T07:00:00', lastResult: 'pass', lastScore: 97.0, createdBy: 'Lê Thị Hoa', createdAt: '2025-05-01T00:00:00' },
-  { id: 'r-035', name: 'KPI - Tổng chi nhánh = tổng công ty', description: 'SUM KPI tất cả chi nhánh phải bằng KPI tổng công ty (sai lệch ≤ 1%)', dimension: 'consistency', tableId: 'ds-015', tableName: 'KPI_KINHDOANH', metricConfig: { metricType: 'parent_child_match', parentKpiColumn: 'TONG_TIEN', childSumExpression: 'SUM(TONG_TIEN) GROUP BY MA_SP', tolerancePct: 1 }, threshold: { warning: 0.5, critical: 2 }, status: 'active', lastRunAt: '2026-03-28T07:00:00', lastResult: 'pass', lastScore: 99.2, createdBy: 'Lê Thị Hoa', createdAt: '2025-05-01T00:00:00' },
-  // KPI con - Doanh thu chi nhánh
-  { id: 'r-036', name: 'KPI CN - Biến động doanh thu ≤ 25%', description: 'Doanh thu chi nhánh không biến động quá 25% so với kỳ trước', dimension: 'accuracy', tableId: 'ds-016', tableName: 'KPI_DOANHTHU_CN', metricConfig: { metricType: 'kpi_variance', maxVariancePct: 25, column: 'DOANH_THU' }, threshold: { warning: 15, critical: 40 }, status: 'active', lastRunAt: '2026-03-28T07:10:00', lastResult: 'pass', lastScore: 88.5, createdBy: 'Lê Thị Hoa', createdAt: '2025-05-01T00:00:00' },
-  { id: 'r-037', name: 'KPI CN - Đầy đủ kỳ tháng', description: 'Dữ liệu KPI chi nhánh phải đủ cho tất cả chi nhánh', dimension: 'completeness', tableId: 'ds-016', tableName: 'KPI_DOANHTHU_CN', metricConfig: { metricType: 'time_coverage', timeColumn: 'NGAY', granularity: 'month', minCoveragePct: 95 }, threshold: { warning: 5, critical: 15 }, status: 'active', lastRunAt: '2026-03-28T07:10:00', lastResult: 'pass', lastScore: 96.0, createdBy: 'Lê Thị Hoa', createdAt: '2025-05-01T00:00:00' },
-  // KPI con - Doanh thu online
-  { id: 'r-038', name: 'KPI Online - Biến động ≤ 35%', description: 'Doanh thu online biến động cho phép cao hơn do tính mùa vụ', dimension: 'accuracy', tableId: 'ds-017', tableName: 'KPI_DOANHTHU_ONLINE', metricConfig: { metricType: 'kpi_variance', maxVariancePct: 35, column: 'DOANH_THU' }, threshold: { warning: 20, critical: 50 }, status: 'active', lastRunAt: '2026-03-28T07:12:00', lastResult: 'pass', lastScore: 93.0, createdBy: 'Lê Thị Hoa', createdAt: '2025-05-01T00:00:00' },
-  { id: 'r-039', name: 'KPI Online - Đầy đủ kỳ tháng', description: 'Dữ liệu doanh thu online phải đủ mỗi tháng', dimension: 'completeness', tableId: 'ds-017', tableName: 'KPI_DOANHTHU_ONLINE', metricConfig: { metricType: 'time_coverage', timeColumn: 'NGAY', granularity: 'month', minCoveragePct: 90 }, threshold: { warning: 5, critical: 15 }, status: 'active', lastRunAt: '2026-03-28T07:12:00', lastResult: 'pass', lastScore: 95.5, createdBy: 'Lê Thị Hoa', createdAt: '2025-05-01T00:00:00' },
-  // KPI con - Chi phí
-  { id: 'r-040', name: 'KPI CP - Biến động chi phí ≤ 20%', description: 'Chi phí hoạt động không được biến động quá 20%', dimension: 'accuracy', tableId: 'ds-018', tableName: 'KPI_CHIPHI', metricConfig: { metricType: 'kpi_variance', maxVariancePct: 20, column: 'CHI_PHI' }, threshold: { warning: 10, critical: 30 }, status: 'active', lastRunAt: '2026-03-28T07:15:00', lastResult: 'warning', lastScore: 76.0, createdBy: 'Phạm Quốc Hùng', createdAt: '2025-05-01T00:00:00' },
-  { id: 'r-041', name: 'KPI CP - Đầy đủ phân loại chi phí', description: 'Tất cả loại chi phí phải có dữ liệu mỗi kỳ', dimension: 'completeness', tableId: 'ds-018', tableName: 'KPI_CHIPHI', metricConfig: { metricType: 'time_coverage', timeColumn: 'NGAY', granularity: 'month', minCoveragePct: 95 }, threshold: { warning: 5, critical: 15 }, status: 'active', lastRunAt: '2026-03-28T07:15:00', lastResult: 'pass', lastScore: 90.0, createdBy: 'Phạm Quốc Hùng', createdAt: '2025-05-01T00:00:00' },
-  // KPI con - Lợi nhuận
-  { id: 'r-042', name: 'KPI LN - Biến động lợi nhuận ≤ 30%', description: 'Lợi nhuận ròng không được biến động quá 30%', dimension: 'accuracy', tableId: 'ds-019', tableName: 'KPI_LOINHUAN', metricConfig: { metricType: 'kpi_variance', maxVariancePct: 30, column: 'LOI_NHUAN' }, threshold: { warning: 20, critical: 50 }, status: 'active', lastRunAt: '2026-03-28T07:20:00', lastResult: 'warning', lastScore: 65.0, createdBy: 'Lê Thị Hoa', createdAt: '2025-05-01T00:00:00' },
-  { id: 'r-043', name: 'KPI LN - Tổng con = tổng cha', description: 'Lợi nhuận = Doanh thu CN + Online - Chi phí (sai lệch ≤ 2%)', dimension: 'consistency', tableId: 'ds-019', tableName: 'KPI_LOINHUAN', metricConfig: { metricType: 'parent_child_match', parentKpiColumn: 'LOI_NHUAN', childSumExpression: 'SUM(DOANH_THU_CN) + SUM(DOANH_THU_ONLINE) - SUM(CHI_PHI)', tolerancePct: 2 }, threshold: { warning: 1, critical: 5 }, status: 'active', lastRunAt: '2026-03-28T07:20:00', lastResult: 'fail', lastScore: 58.0, createdBy: 'Lê Thị Hoa', createdAt: '2025-05-01T00:00:00' },
+  // ── L2_VTM_TRANSACTION_GROUP_V02 ── (r-001 … r-029)
+  rule(TX, 'completeness', 'TXG - payment_id không null', 'Mã thanh toán là khoá của giao dịch, bắt buộc có giá trị', { metricType: 'not_null', column: 'payment_id' }, 100, 100, 99.9, OWNER.HA),
+  rule(TX, 'completeness', 'TXG - request_id không null', 'Mã yêu cầu từ cổng giao dịch bắt buộc có giá trị', { metricType: 'not_null', column: 'request_id' }, 100, 100, 99.9, OWNER.HA),
+  rule(TX, 'completeness', 'TXG - request_date không null', 'Thời điểm khởi tạo giao dịch bắt buộc có giá trị', { metricType: 'not_null', column: 'request_date' }, 100, 100, 99.9, OWNER.HA),
+  rule(TX, 'completeness', 'TXG - trans_amount không null', 'Số tiền giao dịch bắt buộc có giá trị', { metricType: 'not_null', column: 'trans_amount' }, 100, 100, 99.9, OWNER.HA),
+  rule(TX, 'completeness', 'TXG - trans_status không null', 'Trạng thái giao dịch bắt buộc có giá trị', { metricType: 'not_null', column: 'trans_status' }, 100, 100, 99.9, OWNER.HA),
+  rule(TX, 'completeness', 'TXG - Tỷ lệ điền customer_code_vt ≥ 99%', 'Mã khách hàng Viettel phải có cho tối thiểu 99% giao dịch để ghép hồ sơ khách hàng', { metricType: 'fill_rate', column: 'customer_code_vt', minFillPct: 99 }, 98.74, 99, 97, OWNER.HA),
+  rule(TX, 'completeness', 'TXG - ben_acc_no bắt buộc khi chuyển tiền ngân hàng', 'Giao dịch chuyển tiền đến ngân hàng phải có số tài khoản thụ hưởng', { metricType: 'conditional_not_null', column: 'ben_acc_no', condition: "service_code = 'TRANSFER_BANK'" }, 99.93, 99.5, 98, OWNER.HUY),
+  rule(TX, 'completeness', 'TXG - Số dòng phân vùng trong ngưỡng', 'Mỗi PARTITION_DATE phải có từ 7 triệu đến 15 triệu giao dịch', { metricType: 'row_count', minRows: 7000000, maxRows: 15000000 }, 100, 100, 95, OWNER.HA),
+  rule(TX, 'completeness', 'TXG - Biến động số dòng so với 7 ngày ≤ 25%', 'Số dòng phân vùng mới không lệch quá 25% so với trung bình 7 phân vùng trước', { metricType: 'volume_change', timeColumn: 'PARTITION_DATE', lookbackPeriod: 7, maxChangePct: 25 }, 97.6, 95, 85, OWNER.HA),
+  rule(TX, 'completeness', 'TXG - Đủ phân vùng 30 ngày liên tục', 'Không thiếu PARTITION_DATE nào trong 30 ngày gần nhất', { metricType: 'time_coverage', timeColumn: 'PARTITION_DATE', granularity: 'day', coverageDays: 30, minCoveragePct: 100 }, 100, 100, 96, OWNER.HA),
+  rule(TX, 'validity', 'TXG - msisdn đúng định dạng 84xxxxxxxxx', 'Số thuê bao lưu dạng quốc tế 84 + 9 chữ số, đầu số 3/5/7/8/9', { metricType: 'format_regex', column: 'msisdn', pattern: '^84[35789][0-9]{8}$' }, 99.12, 99.5, 98, OWNER.HUY),
+  rule(TX, 'validity', 'TXG - trans_status thuộc danh mục', 'Trạng thái giao dịch chỉ nhận 0 (khởi tạo), 1 (thành công), 2 (thất bại), 3 (chờ xử lý), 4 (đã hoàn)', { metricType: 'allowed_values', column: 'trans_status', allowedValues: ['0', '1', '2', '3', '4'] }, 100, 99.9, 99, OWNER.HA),
+  rule(TX, 'validity', 'TXG - money_flow thuộc danh mục', 'Chiều dòng tiền chỉ nhận IN, OUT, INTERNAL', { metricType: 'allowed_values', column: 'money_flow', allowedValues: ['IN', 'OUT', 'INTERNAL'] }, 100, 99.9, 99, OWNER.HA),
+  rule(TX, 'validity', 'TXG - currency_unit = VND', 'Ví Viettel Money chỉ giao dịch VND', { metricType: 'allowed_values', column: 'currency_unit', allowedValues: ['VND'] }, 100, 100, 99.9, OWNER.HA),
+  rule(TX, 'validity', 'TXG - trans_amount trong khoảng 1.000đ - 500 triệu', 'Số tiền một giao dịch nằm trong hạn mức sản phẩm', { metricType: 'value_range', column: 'trans_amount', minValue: 1000, maxValue: 500000000 }, 99.99, 99.9, 99.5, OWNER.HA),
+  rule(TX, 'validity', 'TXG - PARTITION_DATE dạng yyyyMMdd', 'Khoá phân vùng là chuỗi 8 chữ số', { metricType: 'format_regex', column: 'PARTITION_DATE', pattern: '^[0-9]{8}$' }, 100, 100, 99.9, OWNER.HA),
+  rule(TX, 'validity', 'TXG - trans_content không chứa dữ liệu thử nghiệm', 'Loại giao dịch kiểm thử còn sót trên môi trường thật', { metricType: 'blacklist_pattern', column: 'trans_content', blacklistPattern: 'test|TEST|thu nghiem|TESTING' }, 99.96, 99.5, 99, OWNER.HUY),
+  rule(TX, 'consistency', 'TXG - response_date ≥ request_date', 'Thời điểm phản hồi không được trước thời điểm yêu cầu', { metricType: 'custom_expression', expression: 'response_date >= request_date' }, 99.87, 99.5, 99, OWNER.HA),
+  rule(TX, 'consistency', 'TXG - final_amount khớp số tiền, phí, giảm trừ', 'final_amount = trans_amount + customer_fee - discount - voucher_amount', { metricType: 'custom_expression', expression: 'final_amount = trans_amount + COALESCE(customer_fee,0) - COALESCE(discount,0) - COALESCE(voucher_amount,0)' }, 98.92, 99, 97, OWNER.HA),
+  rule(TX, 'consistency', 'TXG - acc_no tồn tại trong L2_VTM_CUSTOMER', 'Tài khoản ví của giao dịch phải có trong hồ sơ khách hàng', { metricType: 'referential_integrity', column: 'acc_no', refTable: 'L2_VTM_CUSTOMER', refColumn: 'acc_no' }, 99.41, 99, 97, OWNER.HA),
+  rule(TX, 'consistency', 'TXG - trans_amount kiểu DECIMAL', 'Cột số tiền giữ đúng kiểu DECIMAL(20,2) sau mỗi lần đổi job', { metricType: 'fixed_datatype', column: 'trans_amount', dataType: 'DECIMAL' }, 100, 100, 100, OWNER.HA),
+  rule(TX, 'uniqueness', 'TXG - payment_id không trùng', 'Mỗi giao dịch chỉ xuất hiện một lần trong phân vùng', { metricType: 'duplicate_single', column: 'payment_id' }, 100, 100, 99.99, OWNER.HA),
+  rule(TX, 'uniqueness', 'TXG - (request_id, PARTITION_SOURCE) duy nhất', 'Cùng một mã yêu cầu không lặp lại trong cùng cổng nguồn', { metricType: 'duplicate_composite', columns: ['request_id', 'PARTITION_SOURCE'] }, 99.99, 99.99, 99.9, OWNER.HA),
+  rule(TX, 'accuracy', 'TXG - Giá trị trung bình giao dịch hợp lý', 'Trung bình trans_amount của phân vùng nằm trong 150.000đ - 3.000.000đ', { metricType: 'statistics_bound', column: 'trans_amount', statisticType: 'mean', minValue: 150000, maxValue: 3000000 }, 100, 100, 95, OWNER.HA),
+  rule(TX, 'accuracy', 'TXG - Tổng giá trị giao dịch ngày trong ngưỡng', 'SUM(trans_amount) mỗi phân vùng từ 5.000 tỷ đến 12.000 tỷ', { metricType: 'sum_range', column: 'trans_amount', minValue: 5000000000000, maxValue: 12000000000000 }, 100, 100, 95, OWNER.HA),
+  rule(TX, 'accuracy', 'TXG - Giao dịch thành công có error_code 00', 'Giao dịch trans_status = 1 phải mang mã lỗi 00', { metricType: 'expression_pct', expression: "trans_status <> '1' OR error_code = '00'", minPassPct: 99.5 }, 99.81, 99.5, 98, OWNER.HA),
+  rule(TX, 'accuracy', 'TXG - PARTITION_SOURCE thuộc 5 cổng nguồn', 'Giá trị cổng nguồn khớp danh mục BCCS, SPI, KPP, ETC, CDCN', { metricType: 'allowed_values', column: 'PARTITION_SOURCE', allowedValues: ['BCCS', 'SPI', 'KPP', 'ETC', 'CDCN'] }, 100, 100, 99.9, OWNER.HA),
+  rule(TX, 'timeliness', 'TXG - Phân vùng D-1 sẵn sàng trước 06:30', 'Job L2 phải ghi xong PARTITION_DATE hôm qua trước 06:30 (tỷ lệ ngày đúng hạn trong 30 ngày)', { metricType: 'on_time', column: 'PARTITION_DATE', slaTime: '06:30', alertWindowMinutes: 30 }, 96.67, 95, 90, OWNER.HA),
+  rule(TX, 'timeliness', 'TXG - request_date mới nhất không quá 30 giờ', 'Giao dịch mới nhất trong bảng không cũ hơn 30 giờ', { metricType: 'freshness', column: 'request_date', maxAge: 30, maxAgeUnit: 'hours' }, 100, 100, 95, OWNER.HA),
+
+  // ── L2_VTM_CUSTOMER ──
+  rule('ds-002', 'completeness', 'KH - cust_id không null', 'Mã khách hàng bắt buộc', { metricType: 'not_null', column: 'cust_id' }, 100, 100, 99.9, OWNER.DUC_ANH, 0, '07:20'),
+  rule('ds-002', 'uniqueness', 'KH - cust_id không trùng', 'Mỗi khách hàng một dòng trong ảnh chụp', { metricType: 'duplicate_single', column: 'cust_id' }, 100, 100, 99.99, OWNER.DUC_ANH, 0, '07:20'),
+  rule('ds-002', 'completeness', 'KH - id_no bắt buộc khi đã định danh', 'Khách hàng hoạt động và đã định danh phải có số giấy tờ', { metricType: 'conditional_not_null', column: 'id_no', condition: "account_status = '1' AND identify_status = '1'" }, 99.62, 99.5, 98, OWNER.DUC_ANH, 0, '07:20'),
+  rule('ds-002', 'validity', 'KH - id_type thuộc danh mục', 'Loại giấy tờ: CCCD, CMND, HC (hộ chiếu)', { metricType: 'allowed_values', column: 'id_type', allowedValues: ['CCCD', 'CMND', 'HC'] }, 99.97, 99.5, 99, OWNER.DUC_ANH, 0, '07:20'),
+  rule('ds-002', 'validity', 'KH - id_no 9 hoặc 12 chữ số', 'CMND 9 số, CCCD 12 số', { metricType: 'format_regex', column: 'id_no', pattern: '^([0-9]{9}|[0-9]{12})$' }, 99.38, 99.5, 98, OWNER.DUC_ANH, 0, '07:20'),
+  rule('ds-002', 'completeness', 'KH - Tỷ lệ điền birthday ≥ 98%', 'Ngày sinh cần cho phân khúc khách hàng', { metricType: 'fill_rate', column: 'birthday', minFillPct: 98 }, 98.1, 98, 96, OWNER.DUC_ANH, 0, '07:20'),
+  rule('ds-002', 'validity', 'KH - Tuổi khách hàng 15 - 100', 'Tuổi tính từ birthday nằm trong 15 đến 100', { metricType: 'value_range', column: 'birthday', minValue: 15, maxValue: 100 }, 99.71, 99.5, 98, OWNER.DUC_ANH, 0, '07:20'),
+  rule('ds-002', 'validity', 'KH - type_os thuộc danh mục', 'Hệ điều hành thiết bị: ANDROID, IOS', { metricType: 'allowed_values', column: 'type_os', allowedValues: ['ANDROID', 'IOS'] }, 99.84, 99.5, 98, OWNER.DUC_ANH, 0, '07:20'),
+  rule('ds-002', 'completeness', 'KH - Số dòng ảnh chụp 40 - 45 triệu', 'Ảnh chụp khách hàng mỗi ngày nằm trong 40 đến 45 triệu dòng', { metricType: 'row_count', minRows: 40000000, maxRows: 45000000 }, 100, 100, 95, OWNER.DUC_ANH, 0, '07:20'),
+  rule('ds-002', 'timeliness', 'KH - Ảnh chụp sẵn sàng trước 07:00', 'Tỷ lệ ngày ghi xong trước 07:00 trong 30 ngày', { metricType: 'on_time', column: 'package_updated_time', slaTime: '07:00', alertWindowMinutes: 30 }, 100, 95, 90, OWNER.DUC_ANH, 0, '07:20'),
+
+  // ── L2_VTM_CUSTOMER_HISTORY_UPDATE ──
+  rule('ds-003', 'completeness', 'KHLS - mobile_id không null', 'Mã thuê bao ví bắt buộc', { metricType: 'not_null', column: 'mobile_id' }, 100, 100, 99.9, OWNER.DUC_ANH, 0, '07:38'),
+  rule('ds-003', 'uniqueness', 'KHLS - (mobile_id, updated_date) duy nhất', 'Không ghi trùng một lần cập nhật', { metricType: 'duplicate_composite', columns: ['mobile_id', 'updated_date'] }, 99.96, 99.9, 99.5, OWNER.DUC_ANH, 0, '07:38'),
+  rule('ds-003', 'completeness', 'KHLS - Biến động số dòng ≤ 40%', 'Số lần cập nhật trong ngày không lệch quá 40% so với 7 ngày trước', { metricType: 'volume_change', timeColumn: 'PARTITION_DATE', lookbackPeriod: 7, maxChangePct: 40 }, 96.1, 90, 80, OWNER.DUC_ANH, 0, '07:38'),
+  rule('ds-003', 'consistency', 'KHLS - updated_date cùng ngày phân vùng', 'Ngày cập nhật khớp PARTITION_DATE', { metricType: 'custom_expression', expression: "date_format(updated_date,'yyyyMMdd') = PARTITION_DATE" }, 99.72, 99.5, 98, OWNER.DUC_ANH, 0, '07:38'),
+  rule('ds-003', 'timeliness', 'KHLS - Phân vùng D-1 trước 07:30', 'Tỷ lệ ngày đúng hạn trong 30 ngày', { metricType: 'on_time', column: 'PARTITION_DATE', slaTime: '07:30', alertWindowMinutes: 30 }, 100, 95, 90, OWNER.DUC_ANH, 0, '07:38'),
+
+  // ── L2_VTM_LATCHED_CHANNEL ──
+  rule('ds-004', 'completeness', 'KC - msisdn không null', 'Thuê bao là khoá của bảng', { metricType: 'not_null', column: 'msisdn' }, 100, 100, 99.9, OWNER.DUC_ANH, 0, '08:12'),
+  rule('ds-004', 'uniqueness', 'KC - msisdn không trùng trong phân vùng', 'Mỗi thuê bao một kênh chốt', { metricType: 'duplicate_single', column: 'msisdn' }, 100, 100, 99.99, OWNER.DUC_ANH, 0, '08:12'),
+  rule('ds-004', 'completeness', 'KC - Tỷ lệ điền latched_channel ≥ 98%', 'Thuê bao phải có kênh chốt', { metricType: 'fill_rate', column: 'latched_channel', minFillPct: 98 }, 97.9, 98, 95, OWNER.DUC_ANH, 0, '08:12'),
+  rule('ds-004', 'validity', 'KC - latched_channel thuộc danh mục', 'Kênh chốt: ONLINE, STORE, AGENT, REFERRAL, TELESALE', { metricType: 'allowed_values', column: 'latched_channel', allowedValues: ['ONLINE', 'STORE', 'AGENT', 'REFERRAL', 'TELESALE'] }, 99.95, 99.5, 99, OWNER.DUC_ANH, 0, '08:12'),
+  rule('ds-004', 'timeliness', 'KC - Phân vùng D-1 trước 08:00', 'Phụ thuộc dữ liệu AppsFlyer đổ về; tỷ lệ ngày đúng hạn 30 ngày', { metricType: 'on_time', column: 'PARTITION_DATE', slaTime: '08:00', alertWindowMinutes: 30 }, 93.33, 95, 90, OWNER.DUC_ANH, 0, '08:12'),
+
+  // ── L1 BankPlus ──
+  rule('ds-005', 'uniqueness', 'BP_VTP - mobile_id không trùng', 'Khoá thuê bao ví', { metricType: 'duplicate_single', column: 'mobile_id' }, 100, 100, 99.99, OWNER.NAM, 0, '05:35'),
+  rule('ds-005', 'completeness', 'BP_VTP - msisdn không null', 'Thuê bao bắt buộc', { metricType: 'not_null', column: 'msisdn' }, 99.99, 99.9, 99.5, OWNER.NAM, 0, '05:35'),
+  rule('ds-005', 'validity', 'BP_VTP - email đúng định dạng', 'Chỉ xét dòng có email', { metricType: 'format_regex', column: 'email', pattern: '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$' }, 98.7, 98, 95, OWNER.NAM, 0, '05:35'),
+  rule('ds-005', 'validity', 'BP_VTP - gender thuộc M/F', 'Giới tính M, F', { metricType: 'allowed_values', column: 'gender', allowedValues: ['M', 'F'] }, 99.4, 99, 97, OWNER.NAM, 0, '05:35'),
+  rule('ds-005', 'timeliness', 'BP_VTP - updated_date mới trong 26 giờ', 'Đồng bộ từ BankPlus không trễ quá 26 giờ', { metricType: 'freshness', column: 'updated_date', maxAge: 26, maxAgeUnit: 'hours' }, 100, 100, 95, OWNER.NAM, 0, '05:35'),
+  rule('ds-006', 'uniqueness', 'BP_MOB - mobile_id không trùng', 'Khoá thuê bao', { metricType: 'duplicate_single', column: 'mobile_id' }, 100, 100, 99.99, OWNER.NAM, 0, '05:28'),
+  rule('ds-006', 'validity', 'BP_MOB - network thuộc danh mục', 'Nhà mạng: VIETTEL, VINAPHONE, MOBIFONE', { metricType: 'allowed_values', column: 'network', allowedValues: ['VIETTEL', 'VINAPHONE', 'MOBIFONE'] }, 100, 99.9, 99, OWNER.NAM, 0, '05:28'),
+  rule('ds-006', 'completeness', 'BP_MOB - acc_id không null', 'Thuê bao phải gắn tài khoản', { metricType: 'not_null', column: 'acc_id' }, 99.98, 99.9, 99.5, OWNER.NAM, 0, '05:28'),
+  rule('ds-007', 'uniqueness', 'BP_PRF - cust_id không trùng', 'Khoá khách hàng', { metricType: 'duplicate_single', column: 'cust_id' }, 100, 100, 99.99, OWNER.NAM, 0, '05:20'),
+  rule('ds-007', 'completeness', 'BP_PRF - id_no không null', 'Số giấy tờ của khách hàng', { metricType: 'not_null', column: 'id_no' }, 99.12, 99, 97, OWNER.NAM, 0, '05:20'),
+  rule('ds-008', 'uniqueness', 'BP_MMS - MONEY_SRC_ID không trùng', 'Khoá nguồn tiền', { metricType: 'duplicate_single', column: 'MONEY_SRC_ID' }, 100, 100, 99.99, OWNER.NAM, 0, '05:42'),
+  rule('ds-008', 'consistency', 'BP_MMS - MOBILE_ID tồn tại trong CUST_MOBILE', 'Nguồn tiền phải gắn thuê bao có thật', { metricType: 'referential_integrity', column: 'MOBILE_ID', refTable: 'L1_BANKPLUS_CUST_MOBILE', refColumn: 'mobile_id' }, 99.86, 99.5, 99, OWNER.NAM, 0, '05:42'),
+  rule('ds-009', 'uniqueness', 'BP_LBT - token_id không trùng', 'Khoá token liên kết', { metricType: 'duplicate_single', column: 'token_id' }, 100, 100, 99.99, OWNER.NAM, 0, '05:45'),
+  rule('ds-009', 'consistency', 'BP_LBT - Hạn token sau ngày cấp', 'token_expire_date > token_issue_date', { metricType: 'custom_expression', expression: 'token_expire_date > token_issue_date' }, 99.99, 99.9, 99.5, OWNER.NAM, 0, '05:45'),
+  rule('ds-010', 'uniqueness', 'BP_NPT - id không trùng', 'Khoá token NAPAS', { metricType: 'duplicate_single', column: 'id' }, 100, 100, 99.99, OWNER.NAM, 0, '05:47'),
+  rule('ds-010', 'validity', 'BP_NPT - bank_code thuộc danh mục ngân hàng', 'Mã ngân hàng phát hành thẻ hợp lệ', { metricType: 'allowed_values', column: 'bank_code', allowedValues: ['MB', 'VCB', 'BIDV', 'VTB', 'TCB', 'ACB', 'TPB', 'VPB', 'AGRIBANK', 'SHB'] }, 99.9, 99.5, 99, OWNER.NAM, 0, '05:47'),
+  rule('ds-011', 'completeness', 'BP_EBK - bank_code không null', 'Nguồn e-banking phải có ngân hàng', { metricType: 'not_null', column: 'bank_code' }, 99.41, 99, 97, OWNER.NAM, 0, '05:48'),
+  rule('ds-011', 'uniqueness', 'BP_EBK - id không trùng', 'Khoá nguồn e-banking', { metricType: 'duplicate_single', column: 'id' }, 100, 100, 99.99, OWNER.NAM, 0, '05:48'),
+
+  // ── L1 cổng giao dịch ──
+  rule('ds-012', 'completeness', 'BCCS_GW - REQUEST_ID không null', 'Mã yêu cầu bắt buộc', { metricType: 'not_null', column: 'REQUEST_ID' }, 100, 100, 99.9, OWNER.HA, 0, '05:55'),
+  rule('ds-012', 'uniqueness', 'BCCS_GW - REQUEST_ID không trùng', 'Mã yêu cầu duy nhất trong phân vùng', { metricType: 'duplicate_single', column: 'REQUEST_ID' }, 99.99, 99.99, 99.9, OWNER.HA, 0, '05:55'),
+  rule('ds-012', 'consistency', 'BCCS_GW - RESPONSE_DATE ≥ REQUEST_DATE', 'Thời điểm phản hồi sau thời điểm yêu cầu', { metricType: 'custom_expression', expression: 'RESPONSE_DATE >= REQUEST_DATE' }, 99.9, 99.5, 99, OWNER.HA, 0, '05:55'),
+  rule('ds-012', 'completeness', 'BCCS_GW - Số dòng 3 - 5,5 triệu', 'Số giao dịch mỗi phân vùng', { metricType: 'row_count', minRows: 3000000, maxRows: 5500000 }, 100, 100, 95, OWNER.HA, 0, '05:55'),
+  rule('ds-012', 'timeliness', 'BCCS_GW - Phân vùng D-1 trước 05:30', 'Tỷ lệ ngày đúng hạn trong 30 ngày', { metricType: 'on_time', column: 'PARTITION_DATE', slaTime: '05:30', alertWindowMinutes: 30 }, 96.67, 95, 90, OWNER.HA, 0, '05:55'),
+  rule('ds-013', 'consistency', 'BCCS_GW1 - RESPONSE_DATE ≥ REQUEST_DATE', 'Thời điểm phản hồi sau thời điểm yêu cầu', { metricType: 'custom_expression', expression: 'RESPONSE_DATE >= REQUEST_DATE' }, 99.6, 99.5, 99, OWNER.HA, 0, '06:38'),
+  rule('ds-013', 'timeliness', 'BCCS_GW1 - Phân vùng D-1 trước 05:30', 'Tỷ lệ ngày đúng hạn trong 30 ngày', { metricType: 'on_time', column: 'PARTITION_DATE', slaTime: '05:30', alertWindowMinutes: 30 }, 86.67, 95, 90, OWNER.HA, 0, '06:38'),
+  rule('ds-013', 'completeness', 'BCCS_GW1 - Số dòng 3 - 5,5 triệu', 'Số giao dịch mỗi phân vùng', { metricType: 'row_count', minRows: 3000000, maxRows: 5500000 }, 100, 100, 95, OWNER.HA, 0, '06:38'),
+  rule('ds-014', 'completeness', 'KPP_GW - request_id không null', 'Mã yêu cầu bắt buộc', { metricType: 'not_null', column: 'request_id' }, 100, 100, 99.9, OWNER.HA, 0, '06:00'),
+  rule('ds-014', 'validity', 'KPP_GW - trans_amount 0 - 2 tỷ', 'Giá trị đơn hàng kênh phân phối', { metricType: 'value_range', column: 'trans_amount', minValue: 0, maxValue: 2000000000 }, 100, 99.9, 99, OWNER.HA, 0, '06:00'),
+  rule('ds-015', 'uniqueness', 'SPI_OCS - request_id không trùng', 'Mã yêu cầu duy nhất', { metricType: 'duplicate_single', column: 'request_id' }, 100, 100, 99.99, OWNER.HA, 0, '06:02'),
+  rule('ds-015', 'validity', 'SPI_OCS - amount 1.000 - 10 triệu', 'Hạn mức nạp tiền viễn thông', { metricType: 'value_range', column: 'amount', minValue: 1000, maxValue: 10000000 }, 99.97, 99.9, 99, OWNER.HA, 0, '06:02'),
+  rule('ds-016', 'validity', 'ETC - plate_number đúng định dạng biển số', 'Biển số xe Việt Nam', { metricType: 'format_regex', column: 'plate_number', pattern: '^[0-9]{2}[A-Z]{1,2}-?[0-9]{4,5}$' }, 99.21, 99, 97, OWNER.HA, 0, '06:04'),
+  rule('ds-016', 'completeness', 'ETC - station_code không null', 'Giao dịch phải có trạm thu phí', { metricType: 'not_null', column: 'station_code' }, 99.95, 99.9, 99.5, OWNER.HA, 0, '06:04'),
+  rule('ds-017', 'completeness', 'CDCN - correlation_id không null', 'Mã truy vết lời gọi API', { metricType: 'not_null', column: 'correlation_id' }, 99.98, 99.9, 99.5, OWNER.HA, 0, '06:05'),
+  rule('ds-017', 'timeliness', 'CDCN - request_time mới trong 26 giờ', 'Log API không trễ quá 26 giờ', { metricType: 'freshness', column: 'request_time', maxAge: 26, maxAgeUnit: 'hours' }, 100, 100, 95, OWNER.HA, 0, '06:05'),
+
+  // ── Báo cáo ──
+  rule('ds-018', 'accuracy', 'BC_GD - Đối soát tổng GTGD với L2', 'SUM(TONG_GTGD) báo cáo khớp SUM(trans_amount) giao dịch thành công của L2_VTM_TRANSACTION_GROUP_V02 (lệch ≤ 0,1%)', { metricType: 'aggregate_reconciliation', sourceTableId: 'ds-001', sourceColumn: 'trans_amount', reportColumn: 'TONG_GTGD', tolerancePct: 0.1 }, 99.96, 99.9, 99.5, OWNER.HA, 0, '07:45'),
+  rule('ds-018', 'consistency', 'BC_GD - Số dòng khớp tổ hợp dịch vụ, nguồn tiền, kênh', 'Số dòng báo cáo bằng số tổ hợp (service_code, MONEY_SOURCE, level_id_1) phát sinh ở nguồn', { metricType: 'report_row_count_match', sourceTableId: 'ds-001', tolerancePct: 0 }, 100, 100, 99, OWNER.HA, 0, '07:45'),
+  rule('ds-018', 'timeliness', 'BC_GD - Có dữ liệu trước 08:00', 'Tỷ lệ ngày đúng hạn trong 30 ngày', { metricType: 'on_time', column: 'PARTITION_DATE', slaTime: '08:00', alertWindowMinutes: 30 }, 100, 95, 90, OWNER.HA, 0, '07:45'),
+  rule('ds-019', 'accuracy', 'BC_KH - Đối soát số KH mở mới với L2_VTM_CUSTOMER', 'SUM(SL_KH_MO_MOI) khớp COUNT(cust_id) có account_created_time trong ngày (lệch ≤ 0,2%)', { metricType: 'aggregate_reconciliation', sourceTableId: 'ds-002', sourceColumn: 'cust_id', reportColumn: 'SL_KH_MO_MOI', tolerancePct: 0.2 }, 99.9, 99.8, 99, OWNER.DUC_ANH, 0, '08:32'),
+  rule('ds-019', 'timeliness', 'BC_KH - Có dữ liệu trước 08:30', 'Tỷ lệ ngày đúng hạn trong 30 ngày', { metricType: 'on_time', column: 'PARTITION_DATE', slaTime: '08:30', alertWindowMinutes: 30 }, 96.67, 95, 90, OWNER.DUC_ANH, 0, '08:32'),
+  rule('ds-020', 'accuracy', 'DS_BCCS - Chênh lệch tiền cổng và L2 ≤ 0,05%', 'SUM(TONG_TIEN_GW) của 2 cụm cổng BCCS khớp SUM(trans_amount) giao dịch BCCS trên L2 theo PROCESS_CODE', { metricType: 'aggregate_reconciliation', sourceTableId: 'ds-001', sourceColumn: 'trans_amount', reportColumn: 'TONG_TIEN_GW', tolerancePct: 0.05 }, 99.82, 99.9, 99.5, OWNER.HA, 0, '09:10'),
+  rule('ds-020', 'timeliness', 'DS_BCCS - Có dữ liệu trước 09:00', 'Phụ thuộc 2 cụm cổng BCCS; tỷ lệ ngày đúng hạn trong 30 ngày', { metricType: 'on_time', column: 'PARTITION_DATE', slaTime: '09:00', alertWindowMinutes: 30 }, 93.33, 95, 90, OWNER.HA, 0, '09:10'),
+
+  // ── Chỉ tiêu KPI ──
+  rule('ds-021', 'accuracy', 'KPI GTGD - Biến động so tháng trước ≤ 20%', 'Giá trị giao dịch tháng không biến động quá 20%', { metricType: 'kpi_variance', maxVariancePct: 20, column: 'GTGD_TY_DONG' }, 96.5, 90, 80, OWNER.ANH, 0, '09:38'),
+  rule('ds-021', 'consistency', 'KPI GTGD - Tổng 3 nhóm dịch vụ = tổng', 'Chuyển tiền + thanh toán + nạp rút khớp tổng GTGD (lệch ≤ 1%, phần còn lại là dịch vụ khác)', { metricType: 'parent_child_match', parentKpiColumn: 'GTGD_TY_DONG', childSumExpression: 'SUM(GTGD_CHUYEN_TIEN) + SUM(GTGD_THANH_TOAN) + SUM(GTGD_NAP_RUT)', tolerancePct: 1 }, 99.4, 99, 97, OWNER.ANH, 0, '09:38'),
+  rule('ds-021', 'completeness', 'KPI GTGD - Đủ ngày trong tháng', 'Báo cáo nguồn phải đủ mọi ngày của tháng', { metricType: 'time_coverage', timeColumn: 'NGAY_GD', granularity: 'month', minCoveragePct: 100 }, 100, 100, 96, OWNER.ANH, 0, '09:38'),
+  rule('ds-022', 'accuracy', 'KPI CT - Biến động ≤ 25%', 'GTGD chuyển tiền không biến động quá 25%', { metricType: 'kpi_variance', maxVariancePct: 25, column: 'GTGD_CHUYEN_TIEN' }, 95.2, 90, 80, OWNER.ANH, 0, '09:39'),
+  rule('ds-023', 'accuracy', 'KPI TT - Biến động ≤ 25%', 'GTGD thanh toán không biến động quá 25%', { metricType: 'kpi_variance', maxVariancePct: 25, column: 'GTGD_THANH_TOAN' }, 97.1, 90, 80, OWNER.ANH, 0, '09:39'),
+  rule('ds-024', 'accuracy', 'KPI NR - Biến động ≤ 30%', 'GTGD nạp rút biến động mạnh theo chương trình khuyến mại', { metricType: 'kpi_variance', maxVariancePct: 30, column: 'GTGD_NAP_RUT' }, 93.8, 90, 80, OWNER.ANH, 0, '09:39'),
+  rule('ds-025', 'accuracy', 'KPI MAU - Biến động ≤ 15%', 'Số khách hàng hoạt động không biến động quá 15%', { metricType: 'kpi_variance', maxVariancePct: 15, column: 'SL_KH_HOAT_DONG' }, 98.2, 90, 80, OWNER.ANH, 0, '09:43'),
+  rule('ds-025', 'completeness', 'KPI MAU - Đủ ngày trong tháng', 'Báo cáo nguồn phải đủ mọi ngày của tháng', { metricType: 'time_coverage', timeColumn: 'NGAY_GD', granularity: 'month', minCoveragePct: 100 }, 100, 100, 96, OWNER.ANH, 0, '09:43'),
 ]
 
+const ruleId = (tableId: string, name: string) => {
+  const r = mockRules.find(x => x.tableId === tableId && x.name.includes(name))
+  if (!r) throw new Error(`Không thấy rule ${name}`)
+  return r
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Mẫu quy tắc, hồ sơ cột, hồ sơ bảng
+// ════════════════════════════════════════════════════════════════════════════
+
+const TPL_CREATED = '2026-05-12T09:00:00'
+const TPL_UPDATED = at(21, '16:10')
 export const mockRuleTemplates: RuleTemplate[] = [
-  // Completeness
-  { id: 'tmpl-001', name: 'Kiểm tra cột bắt buộc không null', dimension: 'completeness', description: 'Kiểm tra tỷ lệ null của cột bắt buộc phải dưới ngưỡng cho phép', category: 'Null check', usageCount: 145, metricConfig: { metricType: 'not_null', column: '' }, threshold: { warning: 95, critical: 85 }, createdAt: '2026-01-01T00:00:00', updatedAt: '2026-03-28T08:00:00', createdBy: 'Hệ thống' },
-  { id: 'tmpl-002', name: 'Tổng số cột bắt buộc đầy đủ', dimension: 'completeness', description: 'Bản ghi phải điền đủ tất cả các trường bắt buộc', category: 'Required fields', usageCount: 89, metricConfig: { metricType: 'not_null', column: '' }, threshold: { warning: 95, critical: 85 }, createdAt: '2026-01-01T00:00:00', updatedAt: '2026-03-28T08:00:00', createdBy: 'Hệ thống' },
-  { id: 'tmpl-003', name: 'Kiểm tra cột có giá trị rỗng', dimension: 'completeness', description: 'Cột chuỗi không được chứa chuỗi rỗng', category: 'Empty string', usageCount: 67, metricConfig: { metricType: 'not_null', column: '' }, threshold: { warning: 95, critical: 85 }, createdAt: '2026-01-01T00:00:00', updatedAt: '2026-03-28T08:00:00', createdBy: 'Hệ thống' },
-  { id: 'tmpl-004', name: 'Độ phủ dữ liệu tối thiểu', dimension: 'completeness', description: 'Ít nhất X% bản ghi phải có giá trị cho cột này', category: 'Coverage', usageCount: 52, metricConfig: { metricType: 'fill_rate', column: '', minFillPct: 95 }, threshold: { warning: 90, critical: 80 }, createdAt: '2026-01-01T00:00:00', updatedAt: '2026-03-28T08:00:00', createdBy: 'Hệ thống' },
-  { id: 'tmpl-005', name: 'Kiểm tra dữ liệu theo kỳ', dimension: 'completeness', description: 'Mỗi kỳ báo cáo phải có dữ liệu đầy đủ', category: 'Periodic completeness', usageCount: 34, metricConfig: { metricType: 'fill_rate', column: '', minFillPct: 100 }, threshold: { warning: 95, critical: 90 }, createdAt: '2026-01-01T00:00:00', updatedAt: '2026-03-28T08:00:00', createdBy: 'Hệ thống' },
-  // Validity
-  { id: 'tmpl-006', name: 'Kiểm tra định dạng email', dimension: 'validity', description: 'Email phải đúng định dạng user@domain.com', category: 'Format', usageCount: 98, metricConfig: { metricType: 'format_regex', column: '', pattern: '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$' }, threshold: { warning: 90, critical: 80 }, createdAt: '2026-01-01T00:00:00', updatedAt: '2026-03-28T08:00:00', createdBy: 'Hệ thống' },
-  { id: 'tmpl-007', name: 'Kiểm tra định dạng số điện thoại VN', dimension: 'validity', description: 'SĐT Việt Nam phải là 10 chữ số bắt đầu bằng 0', category: 'Format', usageCount: 76, metricConfig: { metricType: 'format_regex', column: '', pattern: '^0[0-9]{9}$' }, threshold: { warning: 90, critical: 80 }, createdAt: '2026-01-01T00:00:00', updatedAt: '2026-03-28T08:00:00', createdBy: 'Hệ thống' },
-  { id: 'tmpl-008', name: 'Giá trị nằm trong danh sách cho phép', dimension: 'validity', description: 'Giá trị cột phải thuộc tập hợp giá trị hợp lệ', category: 'Domain', usageCount: 134, metricConfig: { metricType: 'allowed_values', column: '', allowedValues: ['ACTIVE', 'INACTIVE', 'PENDING'] }, threshold: { warning: 95, critical: 85 }, createdAt: '2026-01-01T00:00:00', updatedAt: '2026-03-28T08:00:00', createdBy: 'Hệ thống' },
-  { id: 'tmpl-009', name: 'Giá trị số trong khoảng hợp lệ', dimension: 'validity', description: 'Giá trị số phải nằm trong khoảng [min, max]', category: 'Range', usageCount: 88, metricConfig: { metricType: 'value_range', column: '', minValue: 0, maxValue: 1000000000 }, threshold: { warning: 95, critical: 90 }, createdAt: '2026-01-01T00:00:00', updatedAt: '2026-03-28T08:00:00', createdBy: 'Hệ thống' },
-  { id: 'tmpl-010', name: 'Kiểm tra định dạng ngày tháng', dimension: 'validity', description: 'Ngày tháng phải đúng định dạng và hợp lệ', category: 'Format', usageCount: 112, metricConfig: { metricType: 'format_regex', column: '', pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' }, threshold: { warning: 95, critical: 85 }, createdAt: '2026-01-01T00:00:00', updatedAt: '2026-03-28T08:00:00', createdBy: 'Hệ thống' },
-  // Consistency
-  { id: 'tmpl-011', name: 'Ngày kết thúc sau ngày bắt đầu', dimension: 'consistency', description: 'Cột ngày kết thúc phải lớn hơn ngày bắt đầu', category: 'Date order', usageCount: 93, metricConfig: { metricType: 'custom_expression', expression: 'NGAY_KET_THUC > NGAY_BAT_DAU' }, threshold: { warning: 95, critical: 90 }, createdAt: '2026-01-01T00:00:00', updatedAt: '2026-03-28T08:00:00', createdBy: 'Hệ thống' },
-  { id: 'tmpl-012', name: 'Tổng chi tiết khớp tổng hợp', dimension: 'consistency', description: 'Tổng các dòng chi tiết phải bằng giá trị tổng hợp', category: 'Aggregation', usageCount: 45, metricConfig: { metricType: 'custom_expression', expression: 'ABS(SUM(col_chitiet) - MAX(col_tonghop)) / NULLIF(MAX(col_tonghop), 0) * 100 <= 0.01' }, threshold: { warning: 99, critical: 95 }, createdAt: '2026-01-01T00:00:00', updatedAt: '2026-03-28T08:00:00', createdBy: 'Hệ thống' },
-  { id: 'tmpl-013', name: 'Trường tham chiếu tồn tại', dimension: 'consistency', description: 'Giá trị khóa ngoại phải tồn tại trong bảng tham chiếu', category: 'Referential', usageCount: 167, metricConfig: { metricType: 'referential_integrity', column: '', refTable: '', refColumn: '' }, threshold: { warning: 100, critical: 95 }, createdAt: '2026-01-01T00:00:00', updatedAt: '2026-03-28T08:00:00', createdBy: 'Hệ thống' },
-  { id: 'tmpl-014', name: 'Trạng thái hợp lệ theo luồng', dimension: 'consistency', description: 'Trạng thái phải tuân theo luồng trạng thái đã định nghĩa', category: 'State machine', usageCount: 38, metricConfig: { metricType: 'allowed_values', column: 'TRANG_THAI', allowedValues: ['NEW', 'PROCESSING', 'DONE', 'CANCELLED'] }, threshold: { warning: 95, critical: 85 }, createdAt: '2026-01-01T00:00:00', updatedAt: '2026-03-28T08:00:00', createdBy: 'Hệ thống' },
-  { id: 'tmpl-015', name: 'Kiểm tra tổng kiểm soát', dimension: 'consistency', description: 'Tổng giá trị giữa 2 hệ thống phải khớp nhau', category: 'Cross-system', usageCount: 29, metricConfig: { metricType: 'custom_expression', expression: 'ABS(sum_system_a - sum_system_b) / NULLIF(sum_system_b, 0) * 100 <= 0.1' }, threshold: { warning: 99, critical: 95 }, createdAt: '2026-01-01T00:00:00', updatedAt: '2026-03-28T08:00:00', createdBy: 'Hệ thống' },
-  // Uniqueness
-  { id: 'tmpl-016', name: 'Khóa chính không trùng lặp', dimension: 'uniqueness', description: 'Cột khóa chính không được có giá trị trùng lặp', category: 'Primary key', usageCount: 201, metricConfig: { metricType: 'duplicate_single', column: '' }, threshold: { warning: 100, critical: 99 }, createdAt: '2026-01-01T00:00:00', updatedAt: '2026-03-28T08:00:00', createdBy: 'Hệ thống' },
-  { id: 'tmpl-017', name: 'Tỷ lệ trùng lặp dưới ngưỡng', dimension: 'uniqueness', description: 'Tỷ lệ giá trị trùng lặp không được vượt quá ngưỡng', category: 'Duplicate rate', usageCount: 78, metricConfig: { metricType: 'duplicate_single', column: '' }, threshold: { warning: 95, critical: 90 }, createdAt: '2026-01-01T00:00:00', updatedAt: '2026-03-28T08:00:00', createdBy: 'Hệ thống' },
-  { id: 'tmpl-018', name: 'Unique trên tổ hợp cột', dimension: 'uniqueness', description: 'Tổ hợp các cột phải duy nhất', category: 'Composite key', usageCount: 55, metricConfig: { metricType: 'duplicate_composite', columns: [] }, threshold: { warning: 100, critical: 99 }, createdAt: '2026-01-01T00:00:00', updatedAt: '2026-03-28T08:00:00', createdBy: 'Hệ thống' },
-  // Accuracy
-  { id: 'tmpl-019', name: 'Giá trị khớp nguồn tham chiếu', dimension: 'accuracy', description: 'Giá trị cột phải khớp với nguồn dữ liệu tham chiếu', category: 'Reference match', usageCount: 143, metricConfig: { metricType: 'reference_match', sourceColumn: '', refTable: '', refColumn: '' }, threshold: { warning: 95, critical: 90 }, createdAt: '2026-01-01T00:00:00', updatedAt: '2026-03-28T08:00:00', createdBy: 'Hệ thống' },
-  { id: 'tmpl-020', name: 'Phát hiện giá trị ngoại lệ thống kê', dimension: 'accuracy', description: 'Giá trị không được lệch quá N độ lệch chuẩn', category: 'Statistical outlier', usageCount: 67, metricConfig: { metricType: 'custom_expression', expression: 'COUNT(*) FILTER (WHERE ABS(col - avg_val) > 3 * std_val) / COUNT(*) * 100 <= 1' }, threshold: { warning: 95, critical: 90 }, createdAt: '2026-01-01T00:00:00', updatedAt: '2026-03-28T08:00:00', createdBy: 'Hệ thống' },
-  // Timeliness
-  { id: 'tmpl-021', name: 'Dữ liệu cập nhật trong SLA', dimension: 'timeliness', description: 'Dữ liệu phải được cập nhật trong khoảng thời gian SLA', category: 'SLA', usageCount: 89, metricConfig: { metricType: 'on_time', column: '', slaTime: '08:00', alertWindowMinutes: 30 }, threshold: { warning: 95, critical: 85 }, createdAt: '2026-01-01T00:00:00', updatedAt: '2026-03-28T08:00:00', createdBy: 'Hệ thống' },
-  { id: 'tmpl-022', name: 'Dữ liệu tươi mới (Freshness)', dimension: 'timeliness', description: 'Timestamp không được cũ quá N giờ so với hiện tại', category: 'Freshness', usageCount: 112, metricConfig: { metricType: 'freshness', column: '', maxAge: 24, maxAgeUnit: 'hours' }, threshold: { warning: 90, critical: 80 }, createdAt: '2026-01-01T00:00:00', updatedAt: '2026-03-28T08:00:00', createdBy: 'Hệ thống' },
+  { id: 'tmpl-001', name: 'Cột bắt buộc không null', dimension: 'completeness', description: 'Tỷ lệ bản ghi có giá trị phải đạt ngưỡng', category: 'Null check', usageCount: 31, metricConfig: { metricType: 'not_null', column: '' }, threshold: { warning: 100, critical: 99.9 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
+  { id: 'tmpl-002', name: 'Bắt buộc theo điều kiện', dimension: 'completeness', description: 'Cột phải có giá trị khi bản ghi thoả điều kiện nghiệp vụ', category: 'Conditional', usageCount: 4, metricConfig: { metricType: 'conditional_not_null', column: '', condition: '' }, threshold: { warning: 99.5, critical: 98 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
+  { id: 'tmpl-003', name: 'Tỷ lệ điền tối thiểu', dimension: 'completeness', description: 'Ít nhất X% bản ghi có giá trị', category: 'Coverage', usageCount: 6, metricConfig: { metricType: 'fill_rate', column: '', minFillPct: 98 }, threshold: { warning: 98, critical: 96 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
+  { id: 'tmpl-004', name: 'Số dòng phân vùng trong ngưỡng', dimension: 'completeness', description: 'Số dòng của PARTITION_DATE mới nằm trong khoảng [min, max]', category: 'Volume', usageCount: 8, metricConfig: { metricType: 'row_count', minRows: 0, maxRows: 0 }, threshold: { warning: 100, critical: 95 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
+  { id: 'tmpl-005', name: 'Đủ phân vùng liên tục', dimension: 'completeness', description: 'Không thiếu PARTITION_DATE trong N ngày gần nhất', category: 'Partition', usageCount: 5, metricConfig: { metricType: 'time_coverage', timeColumn: 'PARTITION_DATE', granularity: 'day', coverageDays: 30, minCoveragePct: 100 }, threshold: { warning: 100, critical: 96 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
+  { id: 'tmpl-006', name: 'Định dạng email', dimension: 'validity', description: 'Email đúng định dạng user@domain', category: 'Format', usageCount: 2, metricConfig: { metricType: 'format_regex', column: '', pattern: '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$' }, threshold: { warning: 98, critical: 95 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
+  { id: 'tmpl-007', name: 'Định dạng số thuê bao 84xxxxxxxxx', dimension: 'validity', description: 'Số thuê bao lưu dạng quốc tế 84 + 9 chữ số', category: 'Format', usageCount: 6, metricConfig: { metricType: 'format_regex', column: '', pattern: '^84[35789][0-9]{8}$' }, threshold: { warning: 99.5, critical: 98 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
+  { id: 'tmpl-008', name: 'Giá trị thuộc danh mục', dimension: 'validity', description: 'Giá trị cột phải thuộc tập giá trị hợp lệ', category: 'Domain', usageCount: 12, metricConfig: { metricType: 'allowed_values', column: '', allowedValues: [] }, threshold: { warning: 99.5, critical: 99 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
+  { id: 'tmpl-009', name: 'Số tiền trong khoảng hạn mức', dimension: 'validity', description: 'Giá trị số nằm trong [min, max]', category: 'Range', usageCount: 5, metricConfig: { metricType: 'value_range', column: '', minValue: 0, maxValue: 500000000 }, threshold: { warning: 99.9, critical: 99 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
+  { id: 'tmpl-010', name: 'PARTITION_DATE dạng yyyyMMdd', dimension: 'validity', description: 'Khoá phân vùng là chuỗi 8 chữ số', category: 'Format', usageCount: 9, metricConfig: { metricType: 'format_regex', column: 'PARTITION_DATE', pattern: '^[0-9]{8}$' }, threshold: { warning: 100, critical: 99.9 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
+  { id: 'tmpl-011', name: 'Thời điểm phản hồi sau yêu cầu', dimension: 'consistency', description: 'response_date ≥ request_date', category: 'Date order', usageCount: 4, metricConfig: { metricType: 'custom_expression', expression: 'response_date >= request_date' }, threshold: { warning: 99.5, critical: 99 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
+  { id: 'tmpl-012', name: 'Tổng chi tiết khớp tổng hợp', dimension: 'consistency', description: 'Tổng các dòng chi tiết bằng giá trị tổng hợp', category: 'Aggregation', usageCount: 2, metricConfig: { metricType: 'custom_expression', expression: 'ABS(SUM(col_chitiet) - MAX(col_tonghop)) / NULLIF(MAX(col_tonghop), 0) * 100 <= 0.01' }, threshold: { warning: 99.9, critical: 99.5 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
+  { id: 'tmpl-013', name: 'Khoá ngoại tồn tại ở bảng tham chiếu', dimension: 'consistency', description: 'Giá trị phải có trong bảng tham chiếu', category: 'Referential', usageCount: 2, metricConfig: { metricType: 'referential_integrity', column: '', refTable: '', refColumn: '' }, threshold: { warning: 99.5, critical: 99 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
+  { id: 'tmpl-014', name: 'Giữ đúng kiểu dữ liệu', dimension: 'consistency', description: 'Kiểu cột không đổi sau khi sửa job', category: 'Schema', usageCount: 1, metricConfig: { metricType: 'fixed_datatype', column: '', dataType: 'DECIMAL' }, threshold: { warning: 100, critical: 100 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
+  { id: 'tmpl-015', name: 'Đối soát tổng với bảng nguồn', dimension: 'accuracy', description: 'SUM cột báo cáo khớp SUM cột nguồn trong dung sai', category: 'Reconciliation', usageCount: 3, metricConfig: { metricType: 'aggregate_reconciliation', tolerancePct: 0.1 }, threshold: { warning: 99.9, critical: 99.5 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
+  { id: 'tmpl-016', name: 'Khoá chính không trùng', dimension: 'uniqueness', description: 'Cột khoá không có giá trị trùng lặp', category: 'Primary key', usageCount: 14, metricConfig: { metricType: 'duplicate_single', column: '' }, threshold: { warning: 100, critical: 99.99 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
+  { id: 'tmpl-017', name: 'Biến động số dòng', dimension: 'completeness', description: 'Số dòng không lệch quá X% so với trung bình N phân vùng trước', category: 'Volume', usageCount: 2, metricConfig: { metricType: 'volume_change', lookbackPeriod: 7, maxChangePct: 25 }, threshold: { warning: 95, critical: 85 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
+  { id: 'tmpl-018', name: 'Tổ hợp cột duy nhất', dimension: 'uniqueness', description: 'Tổ hợp các cột phải duy nhất', category: 'Composite key', usageCount: 2, metricConfig: { metricType: 'duplicate_composite', columns: [] }, threshold: { warning: 99.99, critical: 99.9 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
+  { id: 'tmpl-019', name: 'Giá trị trung bình trong khoảng', dimension: 'accuracy', description: 'Thống kê (mean, p50…) của cột nằm trong khoảng kỳ vọng', category: 'Statistics', usageCount: 1, metricConfig: { metricType: 'statistics_bound', column: '', statisticType: 'mean' }, threshold: { warning: 100, critical: 95 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
+  { id: 'tmpl-020', name: 'Tỷ lệ bản ghi thoả biểu thức', dimension: 'accuracy', description: 'Ít nhất X% bản ghi thoả biểu thức SQL', category: 'Expression', usageCount: 1, metricConfig: { metricType: 'expression_pct', expression: '', minPassPct: 99.5 }, threshold: { warning: 99.5, critical: 98 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
+  { id: 'tmpl-021', name: 'Phân vùng sẵn sàng đúng giờ', dimension: 'timeliness', description: 'Tỷ lệ ngày ghi xong phân vùng D-1 trước giờ cam kết', category: 'SLA', usageCount: 11, metricConfig: { metricType: 'on_time', column: 'PARTITION_DATE', slaTime: '06:00', alertWindowMinutes: 30 }, threshold: { warning: 95, critical: 90 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
+  { id: 'tmpl-022', name: 'Dữ liệu mới (Freshness)', dimension: 'timeliness', description: 'Bản ghi mới nhất không cũ quá N giờ', category: 'Freshness', usageCount: 4, metricConfig: { metricType: 'freshness', column: '', maxAge: 26, maxAgeUnit: 'hours' }, threshold: { warning: 100, critical: 95 }, createdAt: TPL_CREATED, updatedAt: TPL_UPDATED, createdBy: 'Hệ thống' },
 ]
 
 export const mockColumnProfiles: ColumnProfileTemplate[] = [
-  {
-    id: 'cpf-001',
-    name: 'Cột mã khách hàng',
-    description: 'Áp dụng cho cột mã KH: bắt buộc có giá trị, không trùng lặp, tồn tại trong danh mục',
-    columnKeywords: ['MA_KH', 'CUSTOMER_ID', 'ID_KH'],
-    metricTemplateIds: ['tmpl-001', 'tmpl-016', 'tmpl-013'],
-    usageCount: 45,
-    createdAt: '2026-01-15T00:00:00',
-    updatedAt: '2026-03-28T08:00:00',
-  },
-  {
-    id: 'cpf-002',
-    name: 'Cột ngày giao dịch',
-    description: 'Áp dụng cho cột ngày: bắt buộc, đúng định dạng ngày, giá trị trong khoảng hợp lệ',
-    columnKeywords: ['NGAY_GD', 'TRANS_DATE', 'NGAY_TAO', 'NGAY_CAP_NHAT'],
-    metricTemplateIds: ['tmpl-001', 'tmpl-010', 'tmpl-009'],
-    usageCount: 67,
-    createdAt: '2026-01-15T00:00:00',
-    updatedAt: '2026-03-28T08:00:00',
-  },
-  {
-    id: 'cpf-003',
-    name: 'Cột số tiền',
-    description: 'Áp dụng cho cột tiền: bắt buộc, giá trị dương, phát hiện outlier',
-    columnKeywords: ['SO_TIEN', 'AMOUNT', 'GIA_TRI', 'SO_DU', 'MUC_PHI'],
-    metricTemplateIds: ['tmpl-001', 'tmpl-009', 'tmpl-020'],
-    usageCount: 38,
-    createdAt: '2026-01-20T00:00:00',
-    updatedAt: '2026-03-25T10:00:00',
-  },
-  {
-    id: 'cpf-004',
-    name: 'Cột trạng thái',
-    description: 'Áp dụng cho cột trạng thái: bắt buộc, giá trị phải nằm trong danh sách cho phép',
-    columnKeywords: ['TRANG_THAI', 'STATUS', 'TINH_TRANG'],
-    metricTemplateIds: ['tmpl-001', 'tmpl-008'],
-    usageCount: 52,
-    createdAt: '2026-01-20T00:00:00',
-    updatedAt: '2026-03-25T10:00:00',
-  },
-  {
-    id: 'cpf-005',
-    name: 'Cột email',
-    description: 'Áp dụng cho cột email: kiểm tra đúng định dạng email',
-    columnKeywords: ['EMAIL', 'MAIL'],
-    metricTemplateIds: ['tmpl-006'],
-    usageCount: 23,
-    createdAt: '2026-02-01T00:00:00',
-    updatedAt: '2026-03-20T14:00:00',
-  },
-  {
-    id: 'cpf-006',
-    name: 'Cột số điện thoại',
-    description: 'Áp dụng cho cột SĐT: kiểm tra đúng 10 chữ số bắt đầu bằng 0',
-    columnKeywords: ['DIEN_THOAI', 'SDT', 'PHONE'],
-    metricTemplateIds: ['tmpl-007'],
-    usageCount: 19,
-    createdAt: '2026-02-01T00:00:00',
-    updatedAt: '2026-03-20T14:00:00',
-  },
-  {
-    id: 'cpf-007',
-    name: 'Cột mã (khóa chính)',
-    description: 'Áp dụng cho cột mã/khóa: bắt buộc, không trùng lặp',
-    columnKeywords: ['MA_', 'ID_', '_CODE', '_ID'],
-    metricTemplateIds: ['tmpl-001', 'tmpl-016'],
-    usageCount: 89,
-    createdAt: '2026-01-10T00:00:00',
-    updatedAt: '2026-04-01T08:00:00',
-  },
+  { id: 'cpf-001', name: 'Cột mã yêu cầu / khoá giao dịch', description: 'Bắt buộc, không trùng trong phân vùng', columnKeywords: ['REQUEST_ID', 'PAYMENT_ID', 'TRANS_ID'], metricTemplateIds: ['tmpl-001', 'tmpl-016'], usageCount: 11, createdAt: '2026-05-14T10:00:00', updatedAt: at(30, '11:00') },
+  { id: 'cpf-002', name: 'Cột thời điểm giao dịch', description: 'Bắt buộc, phản hồi sau yêu cầu, dữ liệu mới', columnKeywords: ['REQUEST_DATE', 'REQUEST_TIME', 'RESPONSE_DATE'], metricTemplateIds: ['tmpl-001', 'tmpl-011', 'tmpl-022'], usageCount: 9, createdAt: '2026-05-14T10:00:00', updatedAt: at(30, '11:00') },
+  { id: 'cpf-003', name: 'Cột số tiền', description: 'Bắt buộc, trong hạn mức, trung bình hợp lý', columnKeywords: ['TRANS_AMOUNT', 'FINAL_AMOUNT', 'AMOUNT'], metricTemplateIds: ['tmpl-001', 'tmpl-009', 'tmpl-019'], usageCount: 7, createdAt: '2026-05-20T10:00:00', updatedAt: at(30, '11:00') },
+  { id: 'cpf-004', name: 'Cột trạng thái', description: 'Bắt buộc, thuộc danh mục trạng thái', columnKeywords: ['TRANS_STATUS', 'MOBILE_STATUS', 'ACCOUNT_STATUS', 'STATUS'], metricTemplateIds: ['tmpl-001', 'tmpl-008'], usageCount: 10, createdAt: '2026-05-20T10:00:00', updatedAt: at(30, '11:00') },
+  { id: 'cpf-005', name: 'Cột email', description: 'Đúng định dạng email', columnKeywords: ['EMAIL'], metricTemplateIds: ['tmpl-006'], usageCount: 2, createdAt: '2026-06-02T10:00:00', updatedAt: at(45, '11:00') },
+  { id: 'cpf-006', name: 'Cột số thuê bao', description: 'Định dạng 84xxxxxxxxx', columnKeywords: ['MSISDN', 'ISDN', 'CUST_MSISDN'], metricTemplateIds: ['tmpl-001', 'tmpl-007'], usageCount: 9, createdAt: '2026-06-02T10:00:00', updatedAt: at(45, '11:00') },
+  { id: 'cpf-007', name: 'Cột khoá phân vùng', description: 'PARTITION_DATE dạng yyyyMMdd, đủ phân vùng', columnKeywords: ['PARTITION_DATE'], metricTemplateIds: ['tmpl-010', 'tmpl-005'], usageCount: 9, createdAt: '2026-05-12T10:00:00', updatedAt: at(30, '11:00') },
+  { id: 'cpf-008', name: 'Cột mã định danh khách hàng', description: 'Bắt buộc, không trùng', columnKeywords: ['CUST_ID', 'MOBILE_ID', 'MONEY_SRC_ID', 'TOKEN_ID'], metricTemplateIds: ['tmpl-001', 'tmpl-016'], usageCount: 8, createdAt: '2026-05-12T10:00:00', updatedAt: at(30, '11:00') },
 ]
 
 export const mockTableProfiles: TableProfileTemplate[] = [
-  {
-    id: 'tpf-001',
-    name: 'Bảng giao dịch daily',
-    description: 'Bảng append daily: kiểm tra số dòng, độ tươi dữ liệu, biến động số lượng + các cột mã KH, ngày GD, số tiền',
-    tableType: 'source',
-    mode: 'append',
-    partition: 'daily',
-    tableMetricTemplateIds: ['tmpl-001', 'tmpl-009'],
-    columnProfileIds: ['cpf-001', 'cpf-002', 'cpf-003'],
-    usageCount: 12,
-    createdAt: '2026-02-01T00:00:00',
-    updatedAt: '2026-03-28T08:00:00',
-  },
-  {
-    id: 'tpf-002',
-    name: 'Bảng danh mục tĩnh',
-    description: 'Bảng overwrite, ít thay đổi: kiểm tra số dòng, cột mã và trạng thái',
-    tableType: 'source',
-    mode: 'overwrite',
-    partition: 'none',
-    tableMetricTemplateIds: ['tmpl-001'],
-    columnProfileIds: ['cpf-007', 'cpf-004'],
-    usageCount: 28,
-    createdAt: '2026-02-01T00:00:00',
-    updatedAt: '2026-03-25T10:00:00',
-  },
-  {
-    id: 'tpf-003',
-    name: 'Bảng báo cáo tổng hợp',
-    description: 'Bảng báo cáo overwrite: kiểm tra đối soát tổng hợp, số dòng khớp nguồn',
-    tableType: 'report',
-    mode: 'overwrite',
-    partition: 'daily',
-    tableMetricTemplateIds: ['tmpl-001'],
-    columnProfileIds: [],
-    usageCount: 8,
-    createdAt: '2026-02-15T00:00:00',
-    updatedAt: '2026-03-28T08:00:00',
-  },
-  {
-    id: 'tpf-004',
-    name: 'Bảng tổng hợp monthly',
-    description: 'Bảng tổng hợp theo tháng: kiểm tra phủ thời gian, số dòng, cột mã KH và số tiền',
-    tableType: 'source',
-    mode: 'append',
-    partition: 'monthly',
-    tableMetricTemplateIds: ['tmpl-001', 'tmpl-005'],
-    columnProfileIds: ['cpf-001', 'cpf-003'],
-    usageCount: 6,
-    createdAt: '2026-02-20T00:00:00',
-    updatedAt: '2026-03-20T14:00:00',
-  },
-  {
-    id: 'tpf-005',
-    name: 'Bảng KPI chỉ tiêu',
-    description: 'Bảng chỉ tiêu KPI: kiểm tra biến động so kỳ trước, khớp cha-con',
-    tableType: 'kpi',
-    mode: 'overwrite',
-    partition: 'monthly',
-    tableMetricTemplateIds: ['tmpl-001'],
-    columnProfileIds: ['cpf-003'],
-    usageCount: 4,
-    createdAt: '2026-03-01T00:00:00',
-    updatedAt: '2026-04-01T08:00:00',
-  },
+  { id: 'tpf-001', name: 'Bảng giao dịch append theo ngày', description: 'Bảng log giao dịch phân vùng PARTITION_DATE: số dòng, biến động, đủ phân vùng, đúng giờ + cột mã yêu cầu, thời điểm, số tiền', tableType: 'source', mode: 'append', partition: 'daily', tableMetricTemplateIds: ['tmpl-004', 'tmpl-017', 'tmpl-005', 'tmpl-021'], columnProfileIds: ['cpf-001', 'cpf-002', 'cpf-003', 'cpf-004', 'cpf-007'], usageCount: 8, createdAt: '2026-05-25T09:00:00', updatedAt: at(18, '14:00') },
+  { id: 'tpf-002', name: 'Bảng ảnh chụp (snapshot) overwrite', description: 'Bảng ghi đè hằng ngày: số dòng, đúng giờ + cột khoá khách hàng, trạng thái', tableType: 'source', mode: 'overwrite', partition: 'none', tableMetricTemplateIds: ['tmpl-004', 'tmpl-022'], columnProfileIds: ['cpf-008', 'cpf-004', 'cpf-006'], usageCount: 8, createdAt: '2026-05-25T09:00:00', updatedAt: at(18, '14:00') },
+  { id: 'tpf-003', name: 'Báo cáo theo phiếu PYC', description: 'Bảng báo cáo overwrite theo ngày: đối soát tổng với nguồn, số dòng, có dữ liệu trước giờ gửi', tableType: 'report', mode: 'overwrite', partition: 'daily', tableMetricTemplateIds: ['tmpl-015', 'tmpl-021'], columnProfileIds: ['cpf-007'], usageCount: 3, createdAt: '2026-06-10T09:00:00', updatedAt: at(25, '14:00') },
+  { id: 'tpf-004', name: 'Bảng phân vùng ngày, overwrite', description: 'Bảng ghi đè từng phân vùng: số dòng, đủ phân vùng, đúng giờ', tableType: 'source', mode: 'overwrite', partition: 'daily', tableMetricTemplateIds: ['tmpl-004', 'tmpl-005', 'tmpl-021'], columnProfileIds: ['cpf-006', 'cpf-007'], usageCount: 1, createdAt: '2026-06-20T09:00:00', updatedAt: at(25, '14:00') },
+  { id: 'tpf-005', name: 'Chỉ tiêu KPI tháng', description: 'Biến động so kỳ trước, khớp cha - con, đủ ngày trong tháng', tableType: 'kpi', mode: 'overwrite', partition: 'monthly', tableMetricTemplateIds: ['tmpl-005'], columnProfileIds: [], usageCount: 5, createdAt: '2026-07-01T09:00:00', updatedAt: at(25, '14:00') },
 ]
 
+// ════════════════════════════════════════════════════════════════════════════
+// Lịch chạy kiểm tra chất lượng
+// ════════════════════════════════════════════════════════════════════════════
+
+const rulesOf = (id: string) => mockRules.filter(r => r.tableId === id).length
+function sched(id: string, tableId: string, runTime: string, owner: string, lastRunStatus: Schedule['lastRunStatus'] = 'success', lastRunTime?: string): Schedule {
+  return {
+    id, name: `DQ_${T[tableId]} - Hằng ngày`, tableId, tableName: T[tableId], frequency: 'daily', runTime, daysOfWeek: [],
+    status: 'active', nextRun: at(-1, runTime), lastRun: at(0, lastRunTime ?? runTime), lastRunStatus, rulesCount: rulesOf(tableId), owner,
+  }
+}
+
 export const mockSchedules: Schedule[] = [
-  { id: 'sch-001', name: 'KH_KHACHHANG - Hàng ngày', tableId: 'ds-001', tableName: 'KH_KHACHHANG', frequency: 'daily', runTime: '06:00', daysOfWeek: [], status: 'active', nextRun: '2026-03-29T06:00:00', lastRun: '2026-03-28T06:00:00', lastRunStatus: 'success', rulesCount: 8, owner: 'Nguyễn Thị Lan' },
-  { id: 'sch-002', name: 'GD_GIAODICH - Hàng giờ', tableId: 'ds-002', tableName: 'GD_GIAODICH', frequency: 'hourly', daysOfWeek: [], status: 'active', nextRun: '2026-03-28T10:00:00', lastRun: '2026-03-28T09:00:00', lastRunStatus: 'partial', rulesCount: 6, owner: 'Trần Văn Minh' },
-  { id: 'sch-003', name: 'TK_TAIKHOAN - Hàng ngày', tableId: 'ds-003', tableName: 'TK_TAIKHOAN', frequency: 'daily', runTime: '07:00', daysOfWeek: [], status: 'active', nextRun: '2026-03-29T07:00:00', lastRun: '2026-03-28T07:00:00', lastRunStatus: 'success', rulesCount: 5, owner: 'Lê Thị Hoa' },
-  { id: 'sch-004', name: 'SP_SANPHAM - Hàng tuần', tableId: 'ds-004', tableName: 'SP_SANPHAM', frequency: 'weekly', runTime: '08:00', daysOfWeek: [1], status: 'active', nextRun: '2026-03-30T08:00:00', lastRun: '2026-03-23T08:00:00', lastRunStatus: 'success', rulesCount: 4, owner: 'Phạm Quốc Hùng' },
-  { id: 'sch-005', name: 'HOP_DONG - Hàng ngày', tableId: 'ds-005', tableName: 'HOP_DONG', frequency: 'daily', runTime: '05:00', daysOfWeek: [], status: 'active', nextRun: '2026-03-29T05:00:00', lastRun: '2026-03-28T05:00:00', lastRunStatus: 'failed', rulesCount: 7, owner: 'Nguyễn Thị Lan' },
-  { id: 'sch-006', name: 'BAO_CAO_NGAY - Hàng ngày', tableId: 'ds-006', tableName: 'BAO_CAO_NGAY', frequency: 'daily', runTime: '09:00', daysOfWeek: [], status: 'active', nextRun: '2026-03-29T09:00:00', lastRun: '2026-03-28T09:00:00', lastRunStatus: 'failed', rulesCount: 5, owner: 'Trần Văn Minh' },
-  { id: 'sch-007', name: 'QUAN_LY_RR - Hàng ngày', tableId: 'ds-012', tableName: 'QUAN_LY_RR', frequency: 'daily', runTime: '04:00', daysOfWeek: [], status: 'active', nextRun: '2026-03-29T04:00:00', lastRun: '2026-03-28T04:00:00', lastRunStatus: 'partial', rulesCount: 6, owner: 'Phạm Quốc Hùng' },
-  { id: 'sch-008', name: 'KPI_KINHDOANH - Hàng ngày', tableId: 'ds-015', tableName: 'KPI_KINHDOANH', frequency: 'daily', runTime: '07:00', daysOfWeek: [], status: 'inactive', nextRun: '', lastRun: '2026-03-25T07:00:00', lastRunStatus: 'success', rulesCount: 4, owner: 'Lê Thị Hoa' },
-  { id: 'sch-009', name: 'DM_TIENTE - Hàng tuần', tableId: 'ds-007', tableName: 'DM_TIENTE', frequency: 'weekly', runTime: '10:00', daysOfWeek: [1], status: 'active', nextRun: '2026-03-30T10:00:00', lastRun: '2026-03-23T10:00:00', lastRunStatus: 'success', rulesCount: 3, owner: 'Lê Thị Hoa' },
-  { id: 'sch-010', name: 'LOG_GIAODICH - Thực thời', tableId: 'ds-011', tableName: 'LOG_GIAODICH', frequency: 'realtime', daysOfWeek: [], status: 'inactive', nextRun: '', lastRun: '2026-03-27T22:00:00', lastRunStatus: 'failed', rulesCount: 3, owner: 'Trần Văn Minh' },
+  sched('sch-001', 'ds-001', '06:45', OWNER.HA),
+  sched('sch-002', 'ds-002', '07:15', OWNER.DUC_ANH),
+  sched('sch-003', 'ds-003', '07:35', OWNER.DUC_ANH),
+  sched('sch-004', 'ds-004', '08:10', OWNER.DUC_ANH),
+  sched('sch-005', 'ds-005', '05:30', OWNER.NAM),
+  sched('sch-006', 'ds-006', '05:25', OWNER.NAM),
+  sched('sch-007', 'ds-007', '05:15', OWNER.NAM),
+  sched('sch-008', 'ds-008', '05:40', OWNER.NAM),
+  sched('sch-009', 'ds-009', '05:45', OWNER.NAM),
+  sched('sch-019', 'ds-010', '05:45', OWNER.NAM),
+  sched('sch-020', 'ds-011', '05:45', OWNER.NAM),
+  sched('sch-010', 'ds-012', '05:50', OWNER.HA),
+  sched('sch-011', 'ds-013', '05:50', OWNER.HA, 'partial', '06:38'),
+  sched('sch-012', 'ds-015', '06:00', OWNER.HA),
+  sched('sch-021', 'ds-016', '06:00', OWNER.HA),
+  sched('sch-022', 'ds-017', '06:00', OWNER.HA),
+  sched('sch-013', 'ds-014', '06:00', OWNER.HA),
+  sched('sch-014', 'ds-018', '07:45', OWNER.HA),
+  sched('sch-015', 'ds-019', '08:30', OWNER.DUC_ANH),
+  sched('sch-016', 'ds-020', '09:05', OWNER.HA),
+  sched('sch-017', 'ds-021', '09:35', OWNER.ANH),
+  sched('sch-023', 'ds-022', '09:35', OWNER.ANH),
+  sched('sch-024', 'ds-023', '09:35', OWNER.ANH),
+  sched('sch-025', 'ds-024', '09:35', OWNER.ANH),
+  sched('sch-026', 'ds-025', '09:40', OWNER.ANH),
+  { id: 'sch-018', name: 'DQ_L1_BCCS_TRANS_GW1 - Chạy lại sau nạp bù', tableId: 'ds-013', tableName: T['ds-013'], frequency: 'custom', cronExpression: '0 0/30 6-9 * * ?', daysOfWeek: [], status: 'paused', nextRun: '', lastRun: at(0, '06:38'), lastRunStatus: 'success', rulesCount: rulesOf('ds-013'), owner: OWNER.HA },
 ]
+
+// ════════════════════════════════════════════════════════════════════════════
+// Vấn đề & sự cố
+// ════════════════════════════════════════════════════════════════════════════
+
+const R_CUSTCODE = ruleId(TX, 'customer_code_vt')
+const R_MSISDN = ruleId(TX, 'msisdn đúng định dạng')
+const R_FINAL = ruleId(TX, 'final_amount')
+const R_GW1_SLA = ruleId('ds-013', 'trước 05:30')
+const R_DS_BCCS = ruleId('ds-020', 'Chênh lệch tiền')
+const R_KC_FILL = ruleId('ds-004', 'latched_channel ≥')
+const R_KC_SLA = ruleId('ds-004', 'trước 08:00')
+const R_IDNO = ruleId('ds-002', 'id_no 9 hoặc 12')
+const R_TX_VOL = ruleId(TX, 'Biến động số dòng')
+const R_OCS_DUP = ruleId('ds-015', 'không trùng')
+const R_BCKH_SLA = ruleId('ds-019', 'trước 08:30')
+const R_KPI_NR = ruleId('ds-024', 'Biến động')
 
 export const mockIssues: Issue[] = [
   {
-    id: 'iss-001', title: 'Tỷ lệ null cao trong cột NGAY_SINH', description: 'Phát hiện 5.8% bản ghi KH_KHACHHANG không có ngày sinh - vượt ngưỡng cảnh báo 2%', severity: 'high', status: 'in_progress',
-    tableId: 'ds-001', tableName: 'KH_KHACHHANG', dimension: 'completeness', ruleId: 'r-002', ruleName: 'KH - Ngày sinh không được null',
-    detectedAt: '2026-03-27T08:30:00', assignedTo: 'Nguyễn Thị Lan',
+    id: 'iss-001', title: 'customer_code_vt thiếu 1,26% - L2_VTM_TRANSACTION_GROUP_V02',
+    description: `Phân vùng ${pd(4)} có 131.196 / 10.412.386 giao dịch không có customer_code_vt (ngưỡng điền 99%). Tập trung ở PARTITION_SOURCE = 'ETC' và 'KPP'.`,
+    severity: 'medium', status: 'in_progress', tableId: TX, tableName: T[TX], dimension: 'completeness', ruleId: R_CUSTCODE.id, ruleName: R_CUSTCODE.name,
+    detectedAt: at(3, '06:51'), assignedTo: OWNER.HUY,
     timeline: [
-      { id: 'e1', type: 'created', user: 'Hệ thống', content: 'Phát hiện vấn đề: tỷ lệ null NGAY_SINH = 5.8% (ngưỡng: 2%)', timestamp: '2026-03-27T08:30:00' },
-      { id: 'e2', type: 'assigned', user: 'Admin', content: 'Gán cho Nguyễn Thị Lan xử lý', timestamp: '2026-03-27T09:00:00' },
-      { id: 'e3', type: 'comment', user: 'Nguyễn Thị Lan', content: 'Đã xác nhận vấn đề. Nguyên nhân: dữ liệu từ hệ thống cũ chưa được migrate đầy đủ. Đang liên hệ team DBA để bổ sung.', timestamp: '2026-03-27T10:30:00' },
-      { id: 'e4', type: 'status_changed', user: 'Nguyễn Thị Lan', content: 'Chuyển trạng thái sang Đang xử lý', timestamp: '2026-03-27T10:31:00' },
-    ]
+      { id: 'e1', type: 'created', user: 'Hệ thống', content: `Rule "${R_CUSTCODE.name}" đạt 98,74% < ngưỡng cảnh báo 99%`, timestamp: at(3, '06:51') },
+      { id: 'e2', type: 'assigned', user: OWNER.HA, content: `Giao ${OWNER.HUY} kiểm tra nguồn`, timestamp: at(3, '08:40') },
+      { id: 'e3', type: 'comment', user: OWNER.HUY, content: 'Giao dịch ETC của chủ xe chưa có ví và đơn hàng KPP của đại lý không mang mã KH. Đề xuất bổ sung bước ghép L1_BANKPLUS_CUST_MOBILE theo msisdn trong JOB_L2_VTM_TRANSACTION_GROUP_V02.', timestamp: at(2, '15:12') },
+      { id: 'e4', type: 'status_changed', user: OWNER.HUY, content: 'Chuyển trạng thái sang Đang xử lý', timestamp: at(2, '15:13') },
+    ],
   },
   {
-    id: 'iss-002', title: 'Số điện thoại sai định dạng - KH_KHACHHANG', description: '21.5% số điện thoại không đúng định dạng 10 chữ số bắt đầu bằng 0. Phát sinh từ dữ liệu nhập thủ công tại chi nhánh.', severity: 'critical', status: 'assigned',
-    tableId: 'ds-001', tableName: 'KH_KHACHHANG', dimension: 'validity', ruleId: 'r-007', ruleName: 'KH - Số điện thoại đúng định dạng',
-    detectedAt: '2026-03-28T08:30:00', assignedTo: 'Phạm Quốc Hùng',
+    id: 'iss-002', title: 'msisdn sai định dạng 0,88% - L2_VTM_TRANSACTION_GROUP_V02',
+    description: 'Khoảng 91.600 giao dịch mang msisdn dạng 0xxxxxxxxx hoặc thiếu đầu 84, chủ yếu từ cổng KPP.',
+    severity: 'low', status: 'assigned', tableId: TX, tableName: T[TX], dimension: 'validity', ruleId: R_MSISDN.id, ruleName: R_MSISDN.name,
+    detectedAt: at(1, '06:50'), assignedTo: OWNER.HUY,
     timeline: [
-      { id: 'e1', type: 'created', user: 'Hệ thống', content: 'Phát hiện vấn đề: 21.5% SĐT sai định dạng (ngưỡng nghiêm trọng: 10%)', timestamp: '2026-03-28T08:30:00' },
-      { id: 'e2', type: 'assigned', user: 'Admin', content: 'Gán cho Phạm Quốc Hùng - Lead DBA', timestamp: '2026-03-28T08:45:00' },
-    ]
+      { id: 'e1', type: 'created', user: 'Hệ thống', content: `Rule "${R_MSISDN.name}" đạt 99,12% < ngưỡng cảnh báo 99,5%`, timestamp: at(1, '06:50') },
+      { id: 'e2', type: 'assigned', user: OWNER.HA, content: `Giao ${OWNER.HUY}, gộp xử lý cùng iss-001 (cùng nguồn KPP)`, timestamp: at(1, '09:05') },
+    ],
   },
   {
-    id: 'iss-003', title: 'Dữ liệu báo cáo ngày trễ SLA', description: 'BAO_CAO_NGAY chưa được cập nhật đến 9:15 sáng, vượt SLA 8:00. Ảnh hưởng đến báo cáo quản lý buổi sáng.', severity: 'critical', status: 'new',
-    tableId: 'ds-006', tableName: 'BAO_CAO_NGAY', dimension: 'timeliness', ruleId: 'r-018', ruleName: 'BC - Báo cáo cập nhật đúng hạn',
-    detectedAt: '2026-03-28T09:15:00',
+    id: 'iss-003', title: 'final_amount lệch công thức với giao dịch hoàn voucher một phần',
+    description: '1,08% giao dịch có final_amount ≠ trans_amount + customer_fee - discount - voucher_amount. Toàn bộ là giao dịch hoàn voucher một phần (voucher_status = 2).',
+    severity: 'medium', status: 'pending_review', tableId: TX, tableName: T[TX], dimension: 'consistency', ruleId: R_FINAL.id, ruleName: R_FINAL.name,
+    detectedAt: at(6, '06:50'), assignedTo: OWNER.HA,
     timeline: [
-      { id: 'e1', type: 'created', user: 'Hệ thống', content: 'Phát hiện: BAO_CAO_NGAY chưa được cập nhật lúc 09:15, trễ 75 phút so với SLA 08:00', timestamp: '2026-03-28T09:15:00' },
-    ]
+      { id: 'e1', type: 'created', user: 'Hệ thống', content: `Rule "${R_FINAL.name}" đạt 98,92% < ngưỡng cảnh báo 99%`, timestamp: at(6, '06:50') },
+      { id: 'e2', type: 'assigned', user: OWNER.HA, content: 'Tự nhận xử lý', timestamp: at(6, '08:30') },
+      { id: 'e3', type: 'comment', user: OWNER.HA, content: 'Job đang trừ voucher_amount gốc thay vì số đã hoàn. Đã sửa node tính final_amount trên SQLWF, chờ duyệt job và chạy lại 3 phân vùng gần nhất.', timestamp: at(4, '16:20') },
+      { id: 'e4', type: 'status_changed', user: OWNER.HA, content: 'Chuyển sang Chờ xét duyệt', timestamp: at(4, '16:21') },
+    ],
   },
   {
-    id: 'iss-004', title: 'Tổng giao dịch không khớp số dư tài khoản', description: 'Phát hiện 35% tài khoản có sự chênh lệch giữa tổng giao dịch và biến động số dư. Cần điều tra ngay.', severity: 'critical', status: 'in_progress',
-    tableId: 'ds-002', tableName: 'GD_GIAODICH', dimension: 'consistency', ruleId: 'r-011', ruleName: 'GD - Tổng giao dịch khớp số dư',
-    detectedAt: '2026-03-26T06:30:00', assignedTo: 'Trần Văn Minh',
+    id: 'iss-004', title: 'L1_BCCS_TRANS_GW1 sẵn sàng trễ hạn 05:30 (4/30 ngày)',
+    description: `Phân vùng ${pd(1)} ghi xong lúc 06:34, trễ 64 phút. Trong 30 ngày có 4 ngày trễ, đều trên luồng chung Pentaho máy .12.`,
+    severity: 'high', status: 'in_progress', tableId: 'ds-013', tableName: T['ds-013'], dimension: 'timeliness', ruleId: R_GW1_SLA.id, ruleName: R_GW1_SLA.name,
+    detectedAt: at(0, '06:00'), assignedTo: OWNER.NAM,
     timeline: [
-      { id: 'e1', type: 'created', user: 'Hệ thống', content: 'Phát hiện: 35% tài khoản có chênh lệch tổng giao dịch vs biến động số dư', timestamp: '2026-03-26T06:30:00' },
-      { id: 'e2', type: 'assigned', user: 'Admin', content: 'Escalate - gán cho Trần Văn Minh (Senior DBA)', timestamp: '2026-03-26T07:00:00' },
-      { id: 'e3', type: 'comment', user: 'Trần Văn Minh', content: 'Đã tìm ra nguyên nhân: một số bút toán điều chỉnh cuối ngày chưa được ánh xạ đúng loại. Đang viết script fix.', timestamp: '2026-03-26T14:00:00' },
-      { id: 'e4', type: 'comment', user: 'Trần Văn Minh', content: 'Script đã chạy thử trên môi trường DEV, kết quả tốt. Cần phê duyệt để chạy PROD.', timestamp: '2026-03-27T11:00:00' },
-      { id: 'e5', type: 'status_changed', user: 'Trần Văn Minh', content: 'Chuyển sang Chờ xét duyệt', timestamp: '2026-03-27T11:01:00' },
-    ]
+      { id: 'e1', type: 'created', user: 'Hệ thống', content: `Quá 05:30 chưa có phân vùng ${pd(1)}`, timestamp: at(0, '06:00') },
+      { id: 'e2', type: 'assigned', user: OWNER.HA, content: `Chuyển ${OWNER.NAM} (DE) kiểm tra luồng đồng bộ`, timestamp: at(0, '06:12') },
+      { id: 'e3', type: 'comment', user: OWNER.NAM, content: 'Bước kéo dữ liệu cụm 2 chờ lock bảng nguồn, chạy lại lúc 06:20 thành công. Đang đề xuất tách khỏi luồng chung sang Rundeck chạy 04:30.', timestamp: at(0, '06:45') },
+    ],
   },
   {
-    id: 'iss-005', title: 'Email khách hàng sai định dạng', description: '12.7% email không đúng định dạng, ảnh hưởng đến chiến dịch gửi email marketing và xác thực OTP.', severity: 'medium', status: 'pending_review',
-    tableId: 'ds-001', tableName: 'KH_KHACHHANG', dimension: 'validity', ruleId: 'r-006', ruleName: 'KH - Email đúng định dạng',
-    detectedAt: '2026-03-25T08:30:00', assignedTo: 'Nguyễn Thị Lan', resolvedAt: undefined,
+    id: 'iss-005', title: 'Đối soát BCCS: tiền cổng lệch L2 0,07% (PROCESS_CODE 410000)',
+    description: 'TONG_TIEN_GW lớn hơn TONG_TIEN_L2 khoảng 1,9 tỷ đồng ở nhóm rút tiền về ngân hàng, do phân vùng L1_BCCS_TRANS_GW1 về trễ khi job đối soát chạy lần 1.',
+    severity: 'medium', status: 'assigned', tableId: 'ds-020', tableName: T['ds-020'], dimension: 'accuracy', ruleId: R_DS_BCCS.id, ruleName: R_DS_BCCS.name,
+    detectedAt: at(0, '09:10'), assignedTo: OWNER.HA,
     timeline: [
-      { id: 'e1', type: 'created', user: 'Hệ thống', content: 'Phát hiện 12.7% email sai định dạng', timestamp: '2026-03-25T08:30:00' },
-      { id: 'e2', type: 'assigned', user: 'Admin', content: 'Gán cho Nguyễn Thị Lan', timestamp: '2026-03-25T09:00:00' },
-      { id: 'e3', type: 'status_changed', user: 'Nguyễn Thị Lan', content: 'Đã chuẩn hóa 89% email lỗi. Còn lại 1.4% cần xác nhận thủ công từ chi nhánh', timestamp: '2026-03-27T16:00:00' },
-    ]
+      { id: 'e1', type: 'created', user: 'Hệ thống', content: `Rule "${R_DS_BCCS.name}" đạt 99,82% < ngưỡng cảnh báo 99,9%`, timestamp: at(0, '09:10') },
+      { id: 'e2', type: 'assigned', user: 'Hệ thống', content: `Tự gán chủ sở hữu báo cáo ${OWNER.HA}`, timestamp: at(0, '09:10') },
+    ],
   },
   {
-    id: 'iss-006', title: 'Ngày kết thúc HĐ sớm hơn ngày hiệu lực', description: '2.8% hợp đồng có NGAY_KET_THUC < NGAY_HIEU_LUC - dữ liệu không nhất quán.', severity: 'medium', status: 'resolved',
-    tableId: 'ds-005', tableName: 'HOP_DONG', dimension: 'consistency', ruleId: 'r-009', ruleName: 'HĐ - Ngày kết thúc sau ngày bắt đầu',
-    detectedAt: '2026-03-20T05:00:00', assignedTo: 'Nguyễn Thị Lan', resolvedAt: '2026-03-25T10:00:00',
+    id: 'iss-006', title: 'latched_channel thiếu 2,1% - L2_VTM_LATCHED_CHANNEL',
+    description: 'Thuê bao kích hoạt trong ngày chưa nhận sự kiện AppsFlyer nên chưa chốt được kênh.',
+    severity: 'low', status: 'new', tableId: 'ds-004', tableName: T['ds-004'], dimension: 'completeness', ruleId: R_KC_FILL.id, ruleName: R_KC_FILL.name,
+    detectedAt: at(0, '08:12'),
     timeline: [
-      { id: 'e1', type: 'created', user: 'Hệ thống', content: 'Phát hiện 2.8% hợp đồng có ngày kết thúc < ngày hiệu lực', timestamp: '2026-03-20T05:00:00' },
-      { id: 'e2', type: 'assigned', user: 'Admin', content: 'Gán cho Nguyễn Thị Lan', timestamp: '2026-03-20T08:00:00' },
-      { id: 'e3', type: 'comment', user: 'Nguyễn Thị Lan', content: 'Nguyên nhân: lỗi nhập liệu tại form tạo hợp đồng - đã fix tại nguồn', timestamp: '2026-03-22T11:00:00' },
-      { id: 'e4', type: 'resolved', user: 'Nguyễn Thị Lan', content: 'Đã cập nhật lại dữ liệu lỗi. Chỉ số trở về 0%', timestamp: '2026-03-25T10:00:00' },
-    ]
+      { id: 'e1', type: 'created', user: 'Hệ thống', content: `Rule "${R_KC_FILL.name}" đạt 97,9% < ngưỡng cảnh báo 98%`, timestamp: at(0, '08:12') },
+    ],
   },
   {
-    id: 'iss-007', title: 'Mã khách hàng không tồn tại trong GD_GIAODICH', description: '9% giao dịch có MA_KH không tìm thấy trong KH_KHACHHANG - có thể là dữ liệu khách hàng bị xóa.', severity: 'high', status: 'assigned',
-    tableId: 'ds-002', tableName: 'GD_GIAODICH', dimension: 'accuracy', ruleId: 'r-016', ruleName: 'KH - Mã khách hàng khớp danh mục',
-    detectedAt: '2026-03-27T06:00:00', assignedTo: 'Trần Văn Minh',
+    id: 'iss-007', title: 'L2_VTM_LATCHED_CHANNEL trễ 08:00 do AppsFlyer đổ dữ liệu chậm',
+    description: 'Phân vùng ghi xong 08:41. Nhà cung cấp AppsFlyer trả file trễ 50 phút.',
+    severity: 'low', status: 'resolved', tableId: 'ds-004', tableName: T['ds-004'], dimension: 'timeliness', ruleId: R_KC_SLA.id, ruleName: R_KC_SLA.name,
+    detectedAt: at(5, '08:30'), assignedTo: OWNER.DUC_ANH, resolvedAt: at(5, '10:05'),
     timeline: [
-      { id: 'e1', type: 'created', user: 'Hệ thống', content: 'Phát hiện 9% MA_KH trong GD không tồn tại trong KH_KHACHHANG', timestamp: '2026-03-27T06:00:00' },
-      { id: 'e2', type: 'assigned', user: 'Admin', content: 'Gán cho Trần Văn Minh', timestamp: '2026-03-27T07:00:00' },
-    ]
+      { id: 'e1', type: 'created', user: 'Hệ thống', content: 'Quá 08:00 chưa có phân vùng D-1', timestamp: at(5, '08:30') },
+      { id: 'e2', type: 'assigned', user: 'Hệ thống', content: `Tự gán ${OWNER.DUC_ANH}`, timestamp: at(5, '08:30') },
+      { id: 'e3', type: 'resolved', user: OWNER.DUC_ANH, content: 'Đã có dữ liệu lúc 08:41, chạy lại DQ đạt. Đóng sự cố, theo dõi tiếp với nhà cung cấp.', timestamp: at(5, '10:05') },
+    ],
   },
   {
-    id: 'iss-008', title: 'LOG_GIAODICH - Dữ liệu log cũ trên 6h', description: 'Độ trễ dữ liệu log giao dịch đang là 6.5h thay vì realtime (< 5 phút).', severity: 'critical', status: 'new',
-    tableId: 'ds-011', tableName: 'LOG_GIAODICH', dimension: 'timeliness',
-    detectedAt: '2026-03-28T05:30:00',
+    id: 'iss-008', title: 'id_no sai độ dài 0,62% - L2_VTM_CUSTOMER',
+    description: 'Số giấy tờ có ký tự trắng đầu cuối hoặc hộ chiếu bị gán id_type = CCCD.',
+    severity: 'low', status: 'in_progress', tableId: 'ds-002', tableName: T['ds-002'], dimension: 'validity', ruleId: R_IDNO.id, ruleName: R_IDNO.name,
+    detectedAt: at(9, '07:20'), assignedTo: OWNER.DUC_ANH,
     timeline: [
-      { id: 'e1', type: 'created', user: 'Hệ thống', content: 'Phát hiện LOG_GIAODICH trễ 390 phút (SLA: 5 phút)', timestamp: '2026-03-28T05:30:00' },
-    ]
+      { id: 'e1', type: 'created', user: 'Hệ thống', content: `Rule "${R_IDNO.name}" đạt 99,38% < ngưỡng cảnh báo 99,5%`, timestamp: at(9, '07:20') },
+      { id: 'e2', type: 'assigned', user: OWNER.DUC_ANH, content: 'Tự nhận xử lý', timestamp: at(9, '09:00') },
+      { id: 'e3', type: 'comment', user: OWNER.DUC_ANH, content: 'Đã thêm trim(id_no) trong job, còn 0,2% là hộ chiếu cần BankPlus sửa id_type tại nguồn. Đã gửi đầu mối BankPlus.', timestamp: at(7, '14:30') },
+    ],
   },
   {
-    id: 'iss-009', title: 'Dữ liệu rủi ro cập nhật chậm', description: 'QUAN_LY_RR chưa được cập nhật từ 2 ngày trước - vượt ngưỡng 1 ngày.', severity: 'medium', status: 'in_progress',
-    tableId: 'ds-012', tableName: 'QUAN_LY_RR', dimension: 'timeliness',
-    detectedAt: '2026-03-27T04:00:00', assignedTo: 'Phạm Quốc Hùng',
+    id: 'iss-009', title: 'Số giao dịch phân vùng giảm 18% so với trung bình 7 ngày',
+    description: 'Cổng SPI gián đoạn 2 giờ, giao dịch nạp tiền điện thoại không về L1_SPI_OCS_TRANS_GW.',
+    severity: 'high', status: 'resolved', tableId: TX, tableName: T[TX], dimension: 'completeness', ruleId: R_TX_VOL.id, ruleName: R_TX_VOL.name,
+    detectedAt: at(12, '06:50'), assignedTo: OWNER.HA, resolvedAt: at(12, '11:40'),
     timeline: [
-      { id: 'e1', type: 'created', user: 'Hệ thống', content: 'QUAN_LY_RR chưa được cập nhật trong 2 ngày', timestamp: '2026-03-27T04:00:00' },
-      { id: 'e2', type: 'assigned', user: 'Admin', content: 'Gán cho Phạm Quốc Hùng', timestamp: '2026-03-27T08:00:00' },
-    ]
+      { id: 'e1', type: 'created', user: 'Hệ thống', content: 'Số dòng 8.512.904, giảm 18% so với trung bình 7 ngày (10.381.220)', timestamp: at(12, '06:50') },
+      { id: 'e2', type: 'assigned', user: OWNER.HA, content: `Phối hợp ${OWNER.NAM} kiểm tra cổng SPI`, timestamp: at(12, '07:05') },
+      { id: 'e3', type: 'comment', user: OWNER.NAM, content: 'Đã nạp bù file SPI từ 01:00 - 03:00 vào L1_SPI_OCS_TRANS_GW.', timestamp: at(12, '10:20') },
+      { id: 'e4', type: 'resolved', user: OWNER.HA, content: 'Chạy lại JOB_L2_VTM_TRANSACTION_GROUP_V02, số dòng 10.297.553. DQ đạt.', timestamp: at(12, '11:40') },
+    ],
   },
   {
-    id: 'iss-010', title: 'BAO_CAO_NGAY - Số liệu doanh thu âm', description: 'Phát hiện 3 bản ghi có DOANH_THU < 0 trong báo cáo ngày - nghi ngờ lỗi bút toán.', severity: 'low', status: 'closed',
-    tableId: 'ds-006', tableName: 'BAO_CAO_NGAY', dimension: 'validity',
-    detectedAt: '2026-03-15T09:00:00', assignedTo: 'Lê Thị Hoa', resolvedAt: '2026-03-16T11:00:00',
+    id: 'iss-010', title: 'request_id trùng 0,01% - L1_SPI_OCS_TRANS_GW',
+    description: 'Giao dịch hoàn tiền dùng lại request_id gốc.',
+    severity: 'low', status: 'closed', tableId: 'ds-015', tableName: T['ds-015'], dimension: 'uniqueness', ruleId: R_OCS_DUP.id, ruleName: R_OCS_DUP.name,
+    detectedAt: at(24, '06:02'), assignedTo: OWNER.HA, resolvedAt: at(21, '15:00'),
     timeline: [
-      { id: 'e1', type: 'created', user: 'Hệ thống', content: 'Phát hiện 3 bản ghi DOANH_THU < 0', timestamp: '2026-03-15T09:00:00' },
-      { id: 'e2', type: 'resolved', user: 'Lê Thị Hoa', content: 'Đã xác nhận và điều chỉnh 3 bút toán lỗi', timestamp: '2026-03-16T11:00:00' },
-    ]
+      { id: 'e1', type: 'created', user: 'Hệ thống', content: '231 request_id trùng trong phân vùng', timestamp: at(24, '06:02') },
+      { id: 'e2', type: 'comment', user: OWNER.HA, content: 'Bản ghi hoàn mang trans_type = REVERT, đổi khoá duy nhất thành (request_id, trans_type).', timestamp: at(22, '10:30') },
+      { id: 'e3', type: 'resolved', user: OWNER.HA, content: 'Cập nhật rule, các lần chạy sau đạt 100%.', timestamp: at(21, '15:00') },
+    ],
   },
   {
-    id: 'iss-011', title: 'Tỷ lệ null cột SO_DU tăng đột biến', description: 'Phát hiện 8.3% bản ghi TK_TAIKHOAN có SO_DU = NULL, tăng mạnh so với mức bình thường 0.5%. Nghi ngờ lỗi batch cập nhật số dư đêm qua.', severity: 'high', status: 'assigned',
-    tableId: 'ds-003', tableName: 'TK_TAIKHOAN', dimension: 'completeness', ruleId: 'r-005', ruleName: 'TK - Số dư bắt buộc khi ACTIVE',
-    detectedAt: '2026-04-09T06:30:00', assignedTo: 'Trần Văn Minh',
+    id: 'iss-011', title: 'RPT_VTM_KH_MOI_NGAY có dữ liệu sau 08:30',
+    description: 'Báo cáo ghi xong 08:52 do chờ L2_VTM_LATCHED_CHANNEL.',
+    severity: 'medium', status: 'resolved', tableId: 'ds-019', tableName: T['ds-019'], dimension: 'timeliness', ruleId: R_BCKH_SLA.id, ruleName: R_BCKH_SLA.name,
+    detectedAt: at(5, '08:45'), assignedTo: OWNER.DUC_ANH, resolvedAt: at(5, '09:20'),
     timeline: [
-      { id: 'e1', type: 'created', user: 'Hệ thống', content: 'Phát hiện 8.3% SO_DU = NULL trong TK_TAIKHOAN (ngưỡng: 1%)', timestamp: '2026-04-09T06:30:00' },
-      { id: 'e2', type: 'assigned', user: 'Admin', content: 'Gán cho Trần Văn Minh — Senior DBA', timestamp: '2026-04-09T07:15:00' },
-    ]
+      { id: 'e1', type: 'created', user: 'Hệ thống', content: 'Quá 08:30 chưa có dữ liệu báo cáo', timestamp: at(5, '08:45') },
+      { id: 'e2', type: 'resolved', user: OWNER.DUC_ANH, content: 'Báo cáo có dữ liệu 08:52, đã gửi mail cho đơn vị lúc 09:00.', timestamp: at(5, '09:20') },
+    ],
   },
   {
-    id: 'iss-012', title: 'BAO_CAO_NGAY trễ SLA 2 ngày liên tiếp', description: 'BAO_CAO_NGAY chưa được cập nhật đúng hạn 8:00 sáng trong 2 ngày liên tiếp (08/04 và 09/04). Ảnh hưởng đến báo cáo giao ban ban lãnh đạo.', severity: 'critical', status: 'new',
-    tableId: 'ds-006', tableName: 'BAO_CAO_NGAY', dimension: 'timeliness', ruleId: 'r-018', ruleName: 'BC - Báo cáo cập nhật đúng hạn',
-    detectedAt: '2026-04-09T09:05:00',
+    id: 'iss-012', title: 'KPI_VTM_GTGD_NAP_RUT tăng 27% so với tháng trước',
+    description: `Kỳ ${month(1)} tăng 27%, gần ngưỡng 30%.`,
+    severity: 'low', status: 'closed', tableId: 'ds-024', tableName: T['ds-024'], dimension: 'accuracy', ruleId: R_KPI_NR.id, ruleName: R_KPI_NR.name,
+    detectedAt: at(14, '09:39'), assignedTo: OWNER.ANH, resolvedAt: at(13, '10:15'),
     timeline: [
-      { id: 'e1', type: 'created', user: 'Hệ thống', content: 'BAO_CAO_NGAY trễ SLA 65 phút (09:05 vs SLA 08:00). Đây là lần thứ 2 liên tiếp.', timestamp: '2026-04-09T09:05:00' },
-    ]
-  },
-  {
-    id: 'iss-013', title: 'Mã sản phẩm trùng lặp trong SP_SANPHAM', description: 'Phát hiện 15 mã sản phẩm (MA_SP) bị trùng lặp sau đợt đồng bộ dữ liệu từ hệ thống Core Banking mới.', severity: 'medium', status: 'in_progress',
-    tableId: 'ds-004', tableName: 'SP_SANPHAM', dimension: 'uniqueness',
-    detectedAt: '2026-04-07T07:00:00', assignedTo: 'Lê Thị Hoa',
-    timeline: [
-      { id: 'e1', type: 'created', user: 'Hệ thống', content: 'Phát hiện 15 MA_SP trùng lặp trong SP_SANPHAM', timestamp: '2026-04-07T07:00:00' },
-      { id: 'e2', type: 'assigned', user: 'Admin', content: 'Gán cho Lê Thị Hoa', timestamp: '2026-04-07T08:30:00' },
-      { id: 'e3', type: 'comment', user: 'Lê Thị Hoa', content: 'Đang phối hợp team Core Banking xác định bản ghi gốc. Dự kiến xong trong ngày.', timestamp: '2026-04-08T10:00:00' },
-    ]
-  },
-  {
-    id: 'iss-014', title: 'Số dòng GD_GIAODICH giảm 45% so với tuần trước', description: 'Số dòng bảng GD_GIAODICH ngày 06/04 chỉ có 682.000/1.250.000 dòng (giảm 45%). Có thể do lỗi ETL nạp dữ liệu không đầy đủ.', severity: 'high', status: 'new',
-    tableId: 'ds-002', tableName: 'GD_GIAODICH', dimension: 'completeness',
-    detectedAt: '2026-04-06T05:30:00',
-    timeline: [
-      { id: 'e1', type: 'created', user: 'Hệ thống', content: 'Số dòng GD_GIAODICH = 682.000, giảm 45% so với trung bình 7 ngày (1.250.000)', timestamp: '2026-04-06T05:30:00' },
-    ]
+      { id: 'e1', type: 'created', user: 'Hệ thống', content: 'Biến động 27% so với kỳ trước', timestamp: at(14, '09:39') },
+      { id: 'e2', type: 'resolved', user: OWNER.ANH, content: 'Xác nhận với nghiệp vụ: chương trình hoàn tiền nạp ví cuối tháng. Không phải lỗi dữ liệu.', timestamp: at(13, '10:15') },
+    ],
   },
 ]
 
+// ════════════════════════════════════════════════════════════════════════════
+// Thông báo
+// ════════════════════════════════════════════════════════════════════════════
+
+const BODY = 'Hệ thống DQ phát hiện vấn đề chất lượng dữ liệu:\n\n• Bảng: {{table}}\n• Chiều dữ liệu: {{dimension}}\n• Mức độ: {{severity}}\n• Điểm chất lượng: {{score}}/100 (ngưỡng: {{threshold}})\n• Phát hiện lúc: {{detected_at}}\n\nXem chi tiết và xử lý trên hệ thống DQ.\n\nTrân trọng,\nHệ thống Data Quality'
 export const mockNotifications: NotificationConfig[] = [
-  { id: 'notif-001', name: 'Cảnh báo nghiêm trọng - Nhóm DBA', type: 'email', recipients: ['dba@vietbank.vn', 'team-dba@vietbank.vn'], triggerOn: ['critical'], tables: ['ds-001', 'ds-002', 'ds-003'], isActive: true, notifyDownstream: true, emailSubject: '[DQ ALERT] {{severity}} - Bảng {{table}} cần xử lý ngay', emailBody: 'Kính gửi DBA Team,\n\nHệ thống DQ phát hiện vấn đề chất lượng dữ liệu:\n\n• Bảng: {{table}}\n• Chiều dữ liệu: {{dimension}}\n• Mức độ: {{severity}}\n• Điểm chất lượng: {{score}}/100 (ngưỡng: {{threshold}})\n• Phát hiện lúc: {{detected_at}}\n\nVui lòng truy cập hệ thống DQ để xem chi tiết và xử lý kịp thời.\n\nTrân trọng,\nHệ thống Data Quality' },
-  { id: 'notif-002', name: 'Cảnh báo chất lượng - Quản lý', type: 'email', recipients: ['manager@vietbank.vn', 'director-data@vietbank.vn'], triggerOn: ['critical', 'warning'], tables: ['ds-006', 'ds-015'], isActive: true, emailSubject: '[DQ] Cảnh báo chất lượng dữ liệu - {{table}}', emailBody: 'Kính gửi Ban Quản lý,\n\nBáo cáo vấn đề chất lượng dữ liệu:\n\n• Bảng: {{table}}\n• Mức độ: {{severity}}\n• Điểm hiện tại: {{score}}/100\n• Phát hiện: {{detected_at}}\n\nĐội ngũ kỹ thuật đang xử lý.\n\nTrân trọng,\nHệ thống Data Quality' },
-  { id: 'notif-003', name: 'SMS cảnh báo - On-call team', type: 'sms', recipients: ['+84901234567', '+84901234568'], triggerOn: ['critical'], tables: ['ds-002', 'ds-011'], isActive: true },
-  { id: 'notif-004', name: 'Webhook tích hợp Jira', type: 'webhook', recipients: ['https://jira.vietbank.vn/webhook/dq'], triggerOn: ['critical', 'warning', 'resolved'], tables: [], isActive: false },
-  { id: 'notif-005', name: 'Báo cáo hàng ngày - Data Steward', type: 'email', recipients: ['data-steward@vietbank.vn'], triggerOn: ['warning', 'resolved'], tables: [], isActive: true, emailSubject: '[DQ Daily] Tổng hợp vấn đề chất lượng - {{detected_at}}', emailBody: 'Kính gửi Data Steward,\n\nTóm tắt vấn đề chất lượng dữ liệu:\n\n• Bảng: {{table}}\n• Chiều: {{dimension}}\n• Mức độ: {{severity}}\n• Trạng thái: {{status}}\n\nVui lòng xem chi tiết tại hệ thống DQ.\n\nTrân trọng' },
-  { id: 'notif-006', name: 'Cảnh báo rủi ro - Nhóm Risk', type: 'email', recipients: ['risk@vietbank.vn'], triggerOn: ['critical', 'warning'], tables: ['ds-012'], isActive: true, emailSubject: '[RISK ALERT] Dữ liệu rủi ro có vấn đề - {{table}}', emailBody: 'Kính gửi Risk Team,\n\nPhát hiện vấn đề trên dữ liệu quản lý rủi ro:\n\n• Bảng: {{table}}\n• Chiều: {{dimension}}\n• Mức độ: {{severity}}\n• Điểm: {{score}}/100\n• Phát hiện: {{detected_at}}\n\nCần xem xét tác động đến mô hình đánh giá rủi ro.\n\nTrân trọng,\nHệ thống Data Quality' },
+  { id: 'notif-001', name: 'Telegram - Nhóm cảnh báo DQ Viettel Money', type: 'telegram', recipients: ['DQ - Cảnh báo VTM (nhóm)'], triggerOn: ['critical', 'warning'], tables: ['ds-001', 'ds-002', 'ds-012', 'ds-013', 'ds-014', 'ds-015', 'ds-016', 'ds-017'], isActive: true, notifyDownstream: true, digestEnabled: true, digestIntervalMinutes: 15 },
+  { id: 'notif-002', name: 'Email - BDA Thanh toán', type: 'email', recipients: ['hant86@viettel.com.vn', 'huyvq9@viettel.com.vn'], triggerOn: ['critical', 'warning', 'resolved'], tables: ['ds-001', 'ds-018', 'ds-020'], isActive: true, notifyDownstream: true, emailSubject: '[DQ][{{severity}}] {{table}} - {{dimension}}', emailBody: `Kính gửi nhóm BDA Thanh toán,\n\n${BODY}` },
+  { id: 'notif-003', name: 'Email - BDA Khách hàng', type: 'email', recipients: ['anhpd27@viettel.com.vn'], triggerOn: ['critical', 'warning'], tables: ['ds-002', 'ds-003', 'ds-004', 'ds-019'], isActive: true, emailSubject: '[DQ][{{severity}}] {{table}} - {{dimension}}', emailBody: `Kính gửi nhóm BDA Khách hàng,\n\n${BODY}` },
+  { id: 'notif-004', name: 'Email - DE trực vận hành L1', type: 'email', recipients: ['namlh14@viettel.com.vn', 'toanld3@viettel.com.vn'], triggerOn: ['critical'], tables: ['ds-005', 'ds-006', 'ds-007', 'ds-008', 'ds-009', 'ds-010', 'ds-011', 'ds-012', 'ds-013'], isActive: true, emailSubject: '[DQ][CRITICAL] Bảng L1 {{table}} cần xử lý', emailBody: `Kính gửi DE trực vận hành,\n\n${BODY}` },
+  { id: 'notif-005', name: 'Email - DA chỉ tiêu tháng', type: 'email', recipients: ['anhtn41@viettel.com.vn', 'linhdt52@viettel.com.vn'], triggerOn: ['critical', 'warning'], tables: ['ds-021', 'ds-022', 'ds-023', 'ds-024', 'ds-025'], isActive: true, emailSubject: '[DQ] Chỉ tiêu {{table}} biến động bất thường', emailBody: `Kính gửi nhóm DA,\n\n${BODY}` },
+  { id: 'notif-006', name: 'Tổng hợp ngày - Kiểm soát nội bộ', type: 'email', recipients: ['nhungbth2@viettel.com.vn'], triggerOn: ['warning', 'critical', 'resolved'], tables: [], isActive: true, digestEnabled: true, digestIntervalMinutes: 1440, emailSubject: '[DQ Daily] Tổng hợp chất lượng dữ liệu ngày {{detected_at}}', emailBody: 'Kính gửi bộ phận Kiểm soát nội bộ,\n\nTổng hợp kết quả kiểm tra chất lượng dữ liệu trong ngày:\n\n• Bảng: {{table}}\n• Chiều: {{dimension}}\n• Mức độ: {{severity}}\n• Trạng thái: {{status}}\n\nTrân trọng,\nHệ thống Data Quality' },
+  { id: 'notif-007', name: 'Webhook - Tạo phiếu Jira PTDL', type: 'webhook', recipients: ['http://10.60.152.31:8088/api/webhook/jira-ptdl'], triggerOn: ['critical'], tables: [], isActive: false },
 ]
+
+// ════════════════════════════════════════════════════════════════════════════
+// Ngưỡng
+// ════════════════════════════════════════════════════════════════════════════
 
 export const mockThresholds: ThresholdConfig[] = [
-  { id: 'thr-g-1', dimension: 'completeness', warningThreshold: 90, criticalThreshold: 80, isGlobal: true },
-  { id: 'thr-g-2', dimension: 'validity', warningThreshold: 85, criticalThreshold: 70, isGlobal: true },
-  { id: 'thr-g-3', dimension: 'consistency', warningThreshold: 85, criticalThreshold: 70, isGlobal: true },
-  { id: 'thr-g-4', dimension: 'uniqueness', warningThreshold: 95, criticalThreshold: 90, isGlobal: true },
-  { id: 'thr-g-5', dimension: 'accuracy', warningThreshold: 85, criticalThreshold: 70, isGlobal: true },
-  { id: 'thr-g-6', dimension: 'timeliness', warningThreshold: 80, criticalThreshold: 60, isGlobal: true },
-  { id: 'thr-t-1', tableId: 'ds-002', tableName: 'GD_GIAODICH', dimension: 'completeness', warningThreshold: 99, criticalThreshold: 95, isGlobal: false },
-  { id: 'thr-t-2', tableId: 'ds-002', tableName: 'GD_GIAODICH', dimension: 'uniqueness', warningThreshold: 100, criticalThreshold: 99, isGlobal: false },
-  { id: 'thr-t-3', tableId: 'ds-002', tableName: 'GD_GIAODICH', dimension: 'timeliness', warningThreshold: 95, criticalThreshold: 85, isGlobal: false },
-  { id: 'thr-t-4', tableId: 'ds-006', tableName: 'BAO_CAO_NGAY', dimension: 'timeliness', warningThreshold: 95, criticalThreshold: 85, isGlobal: false },
-  { id: 'thr-t-5', tableId: 'ds-012', tableName: 'QUAN_LY_RR', dimension: 'accuracy', warningThreshold: 90, criticalThreshold: 80, isGlobal: false },
-  { id: 'thr-t-6', tableId: 'ds-011', tableName: 'LOG_GIAODICH', dimension: 'timeliness', warningThreshold: 90, criticalThreshold: 70, isGlobal: false },
+  { id: 'thr-g-1', dimension: 'completeness', warningThreshold: 95, criticalThreshold: 90, isGlobal: true },
+  { id: 'thr-g-2', dimension: 'validity', warningThreshold: 95, criticalThreshold: 90, isGlobal: true },
+  { id: 'thr-g-3', dimension: 'consistency', warningThreshold: 93, criticalThreshold: 85, isGlobal: true },
+  { id: 'thr-g-4', dimension: 'uniqueness', warningThreshold: 98, criticalThreshold: 95, isGlobal: true },
+  { id: 'thr-g-5', dimension: 'accuracy', warningThreshold: 93, criticalThreshold: 85, isGlobal: true },
+  { id: 'thr-g-6', dimension: 'timeliness', warningThreshold: 90, criticalThreshold: 80, isGlobal: true },
+  { id: 'thr-t-1', tableId: TX, tableName: T[TX], dimension: 'completeness', warningThreshold: 97, criticalThreshold: 94, isGlobal: false },
+  { id: 'thr-t-2', tableId: TX, tableName: T[TX], dimension: 'uniqueness', warningThreshold: 99, criticalThreshold: 97, isGlobal: false },
+  { id: 'thr-t-3', tableId: TX, tableName: T[TX], dimension: 'timeliness', warningThreshold: 95, criticalThreshold: 90, isGlobal: false },
+  { id: 'thr-t-4', tableId: 'ds-020', tableName: T['ds-020'], dimension: 'accuracy', warningThreshold: 95, criticalThreshold: 90, isGlobal: false },
+  { id: 'thr-t-5', tableId: 'ds-021', tableName: T['ds-021'], dimension: 'accuracy', warningThreshold: 92, criticalThreshold: 85, isGlobal: false },
 ]
 
-export const mockUsers: User[] = [
-  { id: 'u-001', name: 'Nguyễn Văn Admin', email: 'admin@vietbank.vn', role: 'admin', team: 'IT Operations', dataOwnership: [], isActive: true, lastLoginAt: '2026-03-28T08:00:00' },
-  { id: 'u-002', name: 'Nguyễn Thị Lan', email: 'lan.nt@vietbank.vn', role: 'data_steward', team: 'Nhóm Khách hàng', dataOwnership: ['ds-001', 'ds-005', 'ds-009', 'ds-013'], isActive: true, lastLoginAt: '2026-03-28T08:45:00' },
-  { id: 'u-003', name: 'Trần Văn Minh', email: 'minh.tv@vietbank.vn', role: 'data_steward', team: 'Nhóm Giao dịch', dataOwnership: ['ds-002', 'ds-006', 'ds-011', 'ds-014'], isActive: true, lastLoginAt: '2026-03-28T07:30:00' },
-  { id: 'u-004', name: 'Lê Thị Hoa', email: 'hoa.lt@vietbank.vn', role: 'data_steward', team: 'Nhóm Sản phẩm', dataOwnership: ['ds-003', 'ds-007', 'ds-008', 'ds-010', 'ds-015'], isActive: true, lastLoginAt: '2026-03-28T09:00:00' },
-  { id: 'u-005', name: 'Phạm Quốc Hùng', email: 'hung.pq@vietbank.vn', role: 'data_steward', team: 'Nhóm Rủi ro', dataOwnership: ['ds-004', 'ds-012'], isActive: true, lastLoginAt: '2026-03-28T06:30:00' },
-  { id: 'u-006', name: 'Vũ Thanh Tâm', email: 'tam.vt@vietbank.vn', role: 'analyst', team: 'Nhóm Báo cáo', dataOwnership: [], isActive: true, lastLoginAt: '2026-03-27T16:00:00' },
-  { id: 'u-007', name: 'Đỗ Minh Quân', email: 'quan.dm@vietbank.vn', role: 'analyst', team: 'Nhóm Phân tích', dataOwnership: [], isActive: true, lastLoginAt: '2026-03-26T10:00:00' },
-  { id: 'u-008', name: 'Hoàng Thị Mai', email: 'mai.ht@vietbank.vn', role: 'viewer', team: 'Kiểm toán nội bộ', dataOwnership: [], isActive: false, lastLoginAt: '2026-03-10T09:00:00' },
-]
+// ════════════════════════════════════════════════════════════════════════════
+// Kết quả phân tích (profiling): đọc phân vùng mới nhất hoặc toàn bảng snapshot
+// ════════════════════════════════════════════════════════════════════════════
 
-export const mockProfilingResults: ProfilingResult[] = [
-  {
-    id: 'pr-001', tableId: 'ds-001', tableName: 'KH_KHACHHANG', runAt: '2026-03-28T08:30:00', status: 'completed',
-    totalRows: 1250000, totalColumns: 18, overallScore: 82, durationSeconds: 245,
-    dimensionScores: { completeness: 91, validity: 85, consistency: 78, uniqueness: 95, accuracy: 76, timeliness: 88 },
-    columnProfiles: [
-      { columnName: 'MA_KH', dataType: 'VARCHAR(20)', nullCount: 0, nullRate: 0, distinctCount: 1250000, distinctRate: 100, minValue: 'KH0000001', maxValue: 'KH9999999', sampleValues: ['KH0000001', 'KH0000002', 'KH0000003'], issues: [] },
-      { columnName: 'HO_TEN', dataType: 'NVARCHAR(200)', nullCount: 125, nullRate: 0.01, distinctCount: 1180000, distinctRate: 94.4, sampleValues: ['Nguyễn Văn A', 'Trần Thị B', 'Lê Văn C'], issues: ['0.01% giá trị null'] },
-      { columnName: 'NGAY_SINH', dataType: 'DATE', nullCount: 72500, nullRate: 5.8, distinctCount: 28000, distinctRate: 2.24, minValue: '1924-01-01', maxValue: '2008-12-31', sampleValues: ['1985-03-15', '1990-07-22', '1978-11-08'], issues: ['5.8% giá trị null - vượt ngưỡng 2%'] },
-      { columnName: 'CMND_CCCD', dataType: 'VARCHAR(12)', nullCount: 18750, nullRate: 1.5, distinctCount: 1231250, distinctRate: 98.5, sampleValues: ['012345678901', '098765432101', '111222333444'], issues: ['1.5% giá trị null'] },
-      { columnName: 'EMAIL', dataType: 'VARCHAR(100)', nullCount: 250000, nullRate: 20, distinctCount: 995000, distinctRate: 79.6, sampleValues: ['abc@gmail.com', 'xyz@yahoo.com', 'invalid-email'], issues: ['12.7% email sai định dạng', '20% giá trị null'] },
-      { columnName: 'SO_DIEN_THOAI', dataType: 'VARCHAR(15)', nullCount: 62500, nullRate: 5, distinctCount: 1185000, distinctRate: 94.8, sampleValues: ['0901234567', '0912345678', '84901234567'], issues: ['21.5% sai định dạng'] },
-    ]
-  },
-  {
-    id: 'pr-002', tableId: 'ds-002', tableName: 'GD_GIAODICH', runAt: '2026-03-28T06:00:00', status: 'completed',
-    totalRows: 45000000, totalColumns: 22, overallScore: 74, durationSeconds: 1820,
-    dimensionScores: { completeness: 88, validity: 72, consistency: 65, uniqueness: 99, accuracy: 68, timeliness: 55 },
-    columnProfiles: [
-      { columnName: 'MA_GD', dataType: 'VARCHAR(30)', nullCount: 0, nullRate: 0, distinctCount: 45000000, distinctRate: 100, sampleValues: ['GD20260328001', 'GD20260328002'], issues: [] },
-      { columnName: 'SO_TIEN', dataType: 'DECIMAL(18,2)', nullCount: 450, nullRate: 0.001, distinctCount: 8500000, distinctRate: 18.9, minValue: '1000', maxValue: '5000000000', sampleValues: ['500000', '1200000', '50000'], issues: [] },
-      { columnName: 'MA_KH', dataType: 'VARCHAR(20)', nullCount: 45000, nullRate: 0.1, distinctCount: 980000, distinctRate: 2.18, sampleValues: ['KH0000001', 'KH0000050'], issues: ['9% MA_KH không tồn tại trong KH_KHACHHANG'] },
-    ]
-  },
-  {
-    id: 'pr-003', tableId: 'ds-006', tableName: 'BAO_CAO_NGAY', runAt: '2026-03-28T09:00:00', status: 'failed',
-    totalRows: 0, totalColumns: 0, overallScore: 0, durationSeconds: 12,
-    dimensionScores: { completeness: 0, validity: 0, consistency: 0, uniqueness: 0, accuracy: 0, timeliness: 0 },
-    columnProfiles: []
-  },
-]
-
-export const mockDashboardStats: DashboardStats = {
-  totalTables: 15,
-  tablesMonitored: 13,
-  avgHealthScore: 78.4,
-  openIssues: 12,
-  criticalIssues: 3,
-  rulesActive: 20,
-  lastUpdated: new Date().toISOString()
-}
-
-export const mockTrendData = Array.from({ length: 30 }, (_, i) => ({
-  date: new Date(Date.now() - (29 - i) * 86400000).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' }),
-  score: Math.round(72 + Math.sin(i * 0.4) * 8 + i * 0.2),
-  issues: Math.max(1, Math.floor(15 - i * 0.3 + Math.sin(i * 0.5) * 3)),
-}))
-
-export const mockDimensionTrend = Array.from({ length: 12 }, (_, i) => {
-  const month = new Date(2025, i, 1).toLocaleDateString('vi-VN', { month: 'short' })
+export const mockProfilingResults: ProfilingResult[] = SOURCE_TABLES.map((ds, i) => {
+  const profiles = COLUMN_PROFILES[ds.name]
+  const cells = ds.rowCount * profiles.length
   return {
-    month,
-    completeness: Math.round(85 + Math.sin(i * 0.5) * 8),
-    validity: Math.round(80 + Math.sin(i * 0.6 + 1) * 9),
-    consistency: Math.round(72 + Math.sin(i * 0.4 + 2) * 10),
-    uniqueness: Math.round(95 + Math.sin(i * 0.3) * 3),
-    accuracy: Math.round(75 + Math.sin(i * 0.5 + 1) * 8),
-    timeliness: Math.round(65 + Math.sin(i * 0.7) * 12),
+    id: `pr-${String(i + 1).padStart(3, '0')}`, tableId: ds.id, tableName: ds.name,
+    runAt: ds.lastProfiled!, status: 'completed' as const,
+    totalRows: ds.rowCount, totalColumns: profiles.length,
+    overallScore: ds.overallScore, dimensionScores: ds.dimensionScores,
+    durationSeconds: Math.round(40 + cells / 2_600_000),
+    columnProfiles: profiles,
   }
 })
 
+// ════════════════════════════════════════════════════════════════════════════
+// Số liệu tổng quan và xu hướng
+// ════════════════════════════════════════════════════════════════════════════
+
+const openIssues = mockIssues.filter(i => !['resolved', 'closed'].includes(i.status))
+export const mockDashboardStats: DashboardStats = {
+  totalTables: mockDataSources.length,
+  tablesMonitored: mockDataSources.filter(d => d.status === 'active').length,
+  avgHealthScore: Math.round(mockDataSources.reduce((s, d) => s + d.overallScore, 0) / mockDataSources.length * 10) / 10,
+  openIssues: openIssues.length,
+  criticalIssues: openIssues.filter(i => i.severity === 'critical' || i.severity === 'high').length,
+  rulesActive: mockRules.filter(r => r.status === 'active').length,
+  lastUpdated: at(0, '09:44'),
+}
+
+// Điểm trung bình toàn hệ thống 30 ngày (dao động 94 - 96,5; ngày 12 giảm do sự cố cổng SPI)
+const DAILY_SCORE = [95.1, 95.4, 94.9, 95.6, 95.8, 95.2, 95.0, 95.7, 96.1, 95.9, 95.5, 95.8, 96.0, 96.2, 95.6, 95.9, 96.3, 93.8, 95.1, 95.7, 96.0, 96.2, 95.8, 96.1, 95.4, 95.9, 96.2, 96.4, 96.1, 95.9]
+const DAILY_ISSUES = [5, 4, 6, 4, 3, 5, 6, 4, 3, 3, 4, 3, 3, 2, 4, 3, 2, 7, 5, 3, 3, 2, 3, 3, 4, 3, 2, 2, 3, 4]
+const TREND_SHIFT = mockDashboardStats.avgHealthScore - DAILY_SCORE[DAILY_SCORE.length - 1]
+export const mockTrendData = DAILY_SCORE.map((score, i) => ({
+  date: new Date(at(29 - i)).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' }),
+  score: Math.round((score + TREND_SHIFT) * 10) / 10,
+  issues: DAILY_ISSUES[i],
+}))
+
+// Xu hướng theo chiều 12 tháng: cải thiện dần từ khi đưa vào giám sát
+const DIM_TREND: Record<QualityDimension, number[]> = {
+  completeness: [92, 92, 93, 93, 94, 94, 95, 95, 95, 96, 96, 96],
+  validity: [91, 92, 92, 93, 93, 94, 94, 95, 95, 95, 95, 95],
+  consistency: [90, 90, 91, 91, 92, 92, 93, 93, 94, 94, 94, 94],
+  uniqueness: [98, 98, 98, 99, 99, 99, 99, 99, 99, 99, 99, 99],
+  accuracy: [89, 90, 90, 91, 91, 92, 92, 93, 93, 93, 94, 93],
+  timeliness: [90, 91, 90, 92, 93, 92, 94, 94, 95, 94, 95, 95],
+}
+export const mockDimensionTrend = Array.from({ length: 12 }, (_, i) => {
+  const [y, m] = month(11 - i).split('-').map(Number)
+  return {
+    month: new Date(y, m - 1, 1).toLocaleDateString('vi-VN', { month: 'short' }),
+    completeness: DIM_TREND.completeness[i], validity: DIM_TREND.validity[i], consistency: DIM_TREND.consistency[i],
+    uniqueness: DIM_TREND.uniqueness[i], accuracy: DIM_TREND.accuracy[i], timeliness: DIM_TREND.timeliness[i],
+  }
+})
+
+// ════════════════════════════════════════════════════════════════════════════
+// Job (SQLWF, Pentaho, Rundeck)
+// ════════════════════════════════════════════════════════════════════════════
+
+const EMAIL: Record<string, string> = Object.fromEntries(mockUsers.map(u => [u.name, u.email]))
+function job(id: string, name: string, description: string, technology: PipelineJob['technology'], owner: string, team: string,
+  inputTableIds: string[], outputTableIds: string[], schedule: string, lastRunAt: string, lastRunStatus: PipelineJob['lastRunStatus'] = 'success'): PipelineJob {
+  return { id, name, description, jobType: 'etl', technology, owner, ownerEmail: EMAIL[owner], team, inputTableIds, outputTableIds, status: 'active', schedule, lastRunAt, lastRunStatus }
+}
+
 export const mockPipelineJobs: PipelineJob[] = [
-  {
-    id: 'pj-001', name: 'ETL_KH_DAILY', description: 'Đồng bộ dữ liệu khách hàng từ hệ thống core banking',
-    jobType: 'etl', technology: 'Airflow', owner: 'Nguyễn Thị Lan', ownerEmail: 'lan@company.com',
-    team: 'Nhóm Khách hàng', inputTableIds: [], outputTableIds: ['ds-001'],
-    status: 'active', schedule: 'Hàng ngày 05:00', lastRunAt: '2026-04-01T05:00:00', lastRunStatus: 'success',
-  },
-  {
-    id: 'pj-002', name: 'ETL_GD_DAILY', description: 'Tổng hợp giao dịch hàng ngày vào bảng GD_GIAODICH',
-    jobType: 'etl', technology: 'Kafka', owner: 'Trần Văn Minh', ownerEmail: 'minh@company.com',
-    team: 'Nhóm Giao dịch', inputTableIds: ['ds-011'], outputTableIds: ['ds-002'],
-    status: 'active', schedule: 'Hàng ngày 02:00', lastRunAt: '2026-04-01T02:00:00', lastRunStatus: 'success',
-  },
-  {
-    id: 'pj-003', name: 'ETL_TK_SYNC', description: 'Đồng bộ thông tin tài khoản từ hệ thống lõi qua SSIS',
-    jobType: 'etl', technology: 'SSIS', owner: 'Lê Thị Hoa', ownerEmail: 'hoa@company.com',
-    team: 'Nhóm Sản phẩm', inputTableIds: [], outputTableIds: ['ds-003'],
-    status: 'active', schedule: 'Hàng ngày 04:30', lastRunAt: '2026-04-01T04:30:00', lastRunStatus: 'success',
-  },
-  {
-    id: 'pj-004', name: 'ETL_HOPDONG', description: 'Tổng hợp dữ liệu hợp đồng từ TK_TAIKHOAN và KH_KHACHHANG',
-    jobType: 'etl', technology: 'Spark', owner: 'Nguyễn Thị Lan', ownerEmail: 'lan@company.com',
-    team: 'Nhóm Tín dụng', inputTableIds: ['ds-003', 'ds-001'], outputTableIds: ['ds-005'],
-    status: 'active', schedule: 'Hàng ngày 06:00', lastRunAt: '2026-04-01T06:00:00', lastRunStatus: 'success',
-  },
-  {
-    id: 'pj-005', name: 'RPT_BAO_CAO_NGAY', description: 'Tổng hợp báo cáo kinh doanh hàng ngày từ GD và KH',
-    jobType: 'etl', technology: 'Python', owner: 'Trần Văn Minh', ownerEmail: 'minh@company.com',
-    team: 'Nhóm Báo cáo', inputTableIds: ['ds-002', 'ds-001'], outputTableIds: ['ds-006'],
-    status: 'active', schedule: 'Hàng ngày 07:00', lastRunAt: '2026-04-01T07:00:00', lastRunStatus: 'failed',
-  },
-  {
-    id: 'pj-006', name: 'ETL_KPI', description: 'Tính toán KPI kinh doanh từ GD, HĐ và báo cáo ngày',
-    jobType: 'etl', technology: 'Spark', owner: 'Lê Thị Hoa', ownerEmail: 'hoa@company.com',
-    team: 'Nhóm Báo cáo', inputTableIds: ['ds-002', 'ds-005', 'ds-006'], outputTableIds: ['ds-015'],
-    status: 'active', schedule: 'Hàng ngày 08:00', lastRunAt: '2026-04-01T08:00:00', lastRunStatus: 'failed',
-  },
-  {
-    id: 'pj-007', name: 'ETL_RISKDATA', description: 'Tổng hợp dữ liệu rủi ro từ GD và KH để phân tích tín dụng',
-    jobType: 'etl', technology: 'Spark', owner: 'Phạm Quốc Hùng', ownerEmail: 'hung@company.com',
-    team: 'Nhóm Rủi ro', inputTableIds: ['ds-002', 'ds-001'], outputTableIds: ['ds-012'],
-    status: 'active', schedule: 'Hàng ngày 06:30', lastRunAt: '2026-04-01T06:30:00', lastRunStatus: 'failed',
-  },
-  {
-    id: 'pj-008', name: 'ETL_LOG_ARCHIVE', description: 'Lưu trữ log giao dịch tổng hợp vào bảng archive tháng',
-    jobType: 'etl', technology: 'Python', owner: 'Trần Văn Minh', ownerEmail: 'minh@company.com',
-    team: 'Nhóm Lưu trữ', inputTableIds: ['ds-011'], outputTableIds: ['ds-014'],
-    status: 'active', schedule: 'Cuối tháng 23:00', lastRunAt: '2026-03-31T23:00:00', lastRunStatus: 'success',
-  },
-  {
-    id: 'pj-009', name: 'ETL_BIEUPHI', description: 'Cập nhật biểu phí dịch vụ từ dữ liệu tài khoản',
-    jobType: 'etl', technology: 'SSIS', owner: 'Lê Thị Hoa', ownerEmail: 'hoa@company.com',
-    team: 'Nhóm Sản phẩm', inputTableIds: ['ds-003'], outputTableIds: ['ds-010'],
-    status: 'active', schedule: 'Hàng tuần T2 06:00', lastRunAt: '2026-03-30T06:00:00', lastRunStatus: 'success',
-  },
-  {
-    id: 'pj-010', name: 'ETL_PHANQUYEN', description: 'Đồng bộ phân quyền dựa trên nhóm khách hàng',
-    jobType: 'etl', technology: 'Python', owner: 'Nguyễn Thị Lan', ownerEmail: 'lan@company.com',
-    team: 'Nhóm Bảo mật', inputTableIds: ['ds-001'], outputTableIds: ['ds-013'],
-    status: 'inactive', schedule: 'Hàng ngày 03:00', lastRunAt: '2026-03-31T03:00:00', lastRunStatus: 'success',
-  },
-  {
-    id: 'pj-011', name: 'ETL_TONG_HOP_TUAN', description: 'Tổng hợp toàn diện dữ liệu kinh doanh cuối tuần: giao dịch, khách hàng, hợp đồng, báo cáo ngày',
-    jobType: 'etl', technology: 'Spark', owner: 'Lê Thị Hoa', ownerEmail: 'hoa@company.com',
-    team: 'Nhóm Báo cáo', inputTableIds: ['ds-002', 'ds-001', 'ds-005', 'ds-006'], outputTableIds: ['ds-015'],
-    status: 'active', schedule: 'Hàng tuần T7 22:00', lastRunAt: '2026-03-29T22:00:00', lastRunStatus: 'failed',
-  },
-  {
-    id: 'pj-012', name: 'ETL_DM_DANHMUC', description: 'Làm mới danh mục tiền tệ và chi nhánh, cập nhật vào bảng sản phẩm',
-    jobType: 'etl', technology: 'Python', owner: 'Phạm Quốc Hùng', ownerEmail: 'hung@company.com',
-    team: 'Nhóm Quản trị dữ liệu', inputTableIds: ['ds-007', 'ds-008'], outputTableIds: ['ds-004'],
-    status: 'active', schedule: 'Hàng tháng ngày 1 01:00', lastRunAt: '2026-04-01T01:00:00', lastRunStatus: 'success',
-  },
+  job('pj-001', 'JOB_L1_SYNC_BANKPLUS_CUSTOMER', 'Đồng bộ khách hàng, thuê bao, hồ sơ từ BankPlus (Oracle) lên HDFS', 'Pentaho', OWNER.NAM, TEAM.DE, [], ['ds-005', 'ds-006', 'ds-007'], 'Luồng chung Pentaho (máy .11) - thứ tự 3', at(0, '03:10')),
+  job('pj-002', 'JOB_L1_SYNC_BANKPLUS_MONEY_SOURCE', 'Đồng bộ nguồn tiền Mobile Money, token liên kết ngân hàng, NAPAS, e-banking', 'Pentaho', OWNER.NAM, TEAM.DE, [], ['ds-008', 'ds-009', 'ds-010', 'ds-011'], 'Luồng chung Pentaho (máy .11) - thứ tự 4', at(0, '03:42')),
+  job('pj-003', 'JOB_L1_SYNC_BCCS_TRANS_GW', 'Kéo log giao dịch cổng BCCS 2 cụm theo PARTITION_DATE', 'Pentaho', OWNER.NAM, TEAM.DE, [], ['ds-012', 'ds-013'], 'Luồng chung Pentaho (máy .12) - thứ tự 1', at(0, '04:05'), 'partial'),
+  job('pj-004', 'JOB_L1_SYNC_SPI_TRANS_GW', 'Kéo log giao dịch cổng SPI: OCS, ETC, CDCN', 'Pentaho', OWNER.NAM, TEAM.DE, [], ['ds-015', 'ds-016', 'ds-017'], 'Luồng chung Pentaho (máy .12) - thứ tự 2', at(0, '04:20')),
+  job('pj-005', 'JOB_L1_SYNC_KPP_TRANS_GW', 'Kéo giao dịch kênh phân phối đẩy sang BCCS', 'Pentaho', OWNER.NAM, TEAM.DE, [], ['ds-014'], 'Luồng chung Pentaho (máy .12) - thứ tự 3', at(0, '04:31')),
+  job('pj-006', 'JOB_L2_VTM_TRANSACTION_GROUP_V02', 'Hợp nhất giao dịch 5 cổng, gắn dịch vụ, nguồn tiền, phí, voucher, cây kênh 4 cấp (SQLExecutor --job JOB_L2_VTM_TRANSACTION_GROUP_V02)', 'SparkSQL', OWNER.HA, TEAM.BDA_TT, ['ds-012', 'ds-013', 'ds-014', 'ds-015', 'ds-016', 'ds-017', 'ds-008'], ['ds-001'], 'Rundeck VTM_L2_DAILY · 0 15 5 * * ?', at(0, '05:15')),
+  job('pj-007', 'JOB_L2_VTM_CUSTOMER', 'Dựng ảnh chụp khách hàng từ BankPlus và các nguồn tiền', 'SparkSQL', OWNER.DUC_ANH, TEAM.BDA_KH, ['ds-005', 'ds-006', 'ds-007', 'ds-008', 'ds-009', 'ds-010', 'ds-011'], ['ds-002'], 'Rundeck VTM_L2_DAILY · 0 0 6 * * ?', at(0, '06:00')),
+  job('pj-008', 'JOB_L2_VTM_CUSTOMER_HISTORY_UPDATE', 'So sánh ảnh chụp D-1 với D-2, ghi dòng thay đổi', 'SparkSQL', OWNER.DUC_ANH, TEAM.BDA_KH, ['ds-002', 'ds-005'], ['ds-003'], 'Rundeck VTM_L2_DAILY · bước 3', at(0, '06:48')),
+  job('pj-009', 'JOB_L2_VTM_LATCHED_CHANNEL', 'Chốt kênh phát triển khách hàng từ AppsFlyer, giới thiệu, kênh online/offline', 'SparkSQL', OWNER.DUC_ANH, TEAM.BDA_KH, ['ds-002', 'ds-001'], ['ds-004'], 'Rundeck · 0 30 7 * * ?', at(0, '07:30')),
+  job('pj-010', 'JOB_PYC_31842_BC_GIAO_DICH_VTM_NGAY', 'Báo cáo giao dịch Viettel Money theo ngày (PYC_31842), gửi mail 08:00', 'SparkSQL', OWNER.HA, TEAM.BDA_TT, ['ds-001'], ['ds-018'], 'Rundeck PYC_31842_BC_GD_VTM · 0 20 7 * * ?', at(0, '07:20')),
+  job('pj-011', 'JOB_PYC_32107_BC_KH_MOI_VTM_NGAY', 'Báo cáo khách hàng mở mới, định danh theo kênh (PYC_32107)', 'SparkSQL', OWNER.DUC_ANH, TEAM.BDA_KH, ['ds-002', 'ds-004'], ['ds-019'], 'Rundeck PYC_32107_KH_MOI · 0 10 8 * * ?', at(0, '08:10')),
+  job('pj-012', 'JOB_PYC_30955_DOI_SOAT_BCCS_GW', 'Đối soát giao dịch cổng BCCS với L2 (PYC_30955)', 'SparkSQL', OWNER.HA, TEAM.BDA_TT, ['ds-012', 'ds-013', 'ds-001'], ['ds-020'], 'Rundeck PYC_30955_DOI_SOAT · 0 40 8 * * ?', at(0, '08:40')),
+  job('pj-013', 'JOB_KPI_VTM_GTGD_THANG', 'Tính giá trị giao dịch tháng luỹ kế và 3 nhóm dịch vụ', 'SparkSQL', OWNER.ANH, TEAM.DA, ['ds-018'], ['ds-021', 'ds-022', 'ds-023', 'ds-024'], 'Rundeck KPI_VTM_THANG · 0 15 9 * * ?', at(0, '09:15')),
+  job('pj-014', 'JOB_KPI_VTM_KH_HOAT_DONG_THANG', 'Tính số khách hàng hoạt động tháng (MAU)', 'SparkSQL', OWNER.ANH, TEAM.DA, ['ds-018', 'ds-019'], ['ds-025'], 'Rundeck KPI_VTM_THANG · bước 2', at(0, '09:25')),
 ]
 
-// ========== CASCADE MOCK DATA ==========
+// ════════════════════════════════════════════════════════════════════════════
+// Chuỗi ảnh hưởng hạ nguồn (cascade)
+// ════════════════════════════════════════════════════════════════════════════
 
 export const cascadeConfig: CascadeConfig = {
   notifyDownstream: true,
   autoWaitingData: true,
-  autoRerun: false,
+  autoRerun: true,
   autoResolve: true,
-  cascadeDepth: 0, // unlimited
+  cascadeDepth: 0,
   cascadeSummary: true,
 }
 
 export const cascadeChains: CascadeChain[] = [
   {
-    id: 'chain-001',
-    rootIssueId: 'ISS-031',
-    rootTableId: 'ds-002',
-    rootTableName: 'GD_GIAODICH',
-    affectedEntities: [
-      { tableId: 'ds-006', tableName: 'BAO_CAO_NGAY', type: 'report', status: 'waiting_data' },
-      { tableId: 'ds-015', tableName: 'KPI_KINHDOANH', type: 'kpi', status: 'waiting_data' },
-    ],
-    status: 'active',
-    startedAt: '2026-04-04T08:00:00Z',
-    totalEvents: 7,
+    id: 'chain-001', rootIssueId: 'iss-004', rootTableId: 'ds-013', rootTableName: T['ds-013'],
+    affectedEntities: [{ tableId: 'ds-020', tableName: T['ds-020'], type: 'report', status: 'active' }],
+    status: 'resolved', startedAt: at(0, '06:00'), resolvedAt: at(0, '09:12'), totalEvents: 6,
   },
   {
-    id: 'chain-002',
-    rootIssueId: 'ISS-025',
-    rootTableId: 'ds-003',
-    rootTableName: 'KH_KHACHHANG',
+    id: 'chain-002', rootIssueId: 'iss-009', rootTableId: TX, rootTableName: T[TX],
     affectedEntities: [
-      { tableId: 'ds-012', tableName: 'QUAN_LY_RR', type: 'report', status: 'active' },
+      { tableId: 'ds-018', tableName: T['ds-018'], type: 'report', status: 'active' },
+      { tableId: 'ds-021', tableName: T['ds-021'], type: 'kpi', status: 'active' },
     ],
-    status: 'resolved',
-    startedAt: '2026-04-03T06:00:00Z',
-    resolvedAt: '2026-04-03T09:30:00Z',
-    totalEvents: 6,
+    status: 'resolved', startedAt: at(12, '06:50'), resolvedAt: at(12, '12:25'), totalEvents: 7,
   },
 ]
+
+const ev = (id: string, chainId: string, trigger: string, src: string, aff: string, affectedType: CascadeEvent['affectedType'],
+  eventType: CascadeEvent['eventType'], message: string, timestamp: string, extra: Partial<CascadeEvent> = {}): CascadeEvent =>
+  ({ id, chainId, triggerIssueId: trigger, sourceTableId: src, sourceTableName: T[src], affectedTableId: aff, affectedTableName: T[aff], affectedType, eventType, message, timestamp, ...extra })
 
 export const cascadeEvents: CascadeEvent[] = [
-  // Chain 1: Active cascade — GD_GIAODICH → BAO_CAO_NGAY → KPI_KINHDOANH
-  {
-    id: 'ce-001',
-    chainId: 'chain-001',
-    triggerIssueId: 'ISS-031',
-    sourceTableId: 'ds-002',
-    sourceTableName: 'GD_GIAODICH',
-    affectedTableId: 'ds-002',
-    affectedTableName: 'GD_GIAODICH',
-    affectedType: 'source',
-    eventType: 'cascade_triggered',
-    previousStatus: 'active',
-    newStatus: 'error',
-    message: 'Rule "not_null MA_GD" FAIL (score: 45/100). Bảng GD_GIAODICH chuyển trạng thái error.',
-    timestamp: '2026-04-04T08:00:00Z',
-  },
-  {
-    id: 'ce-002',
-    chainId: 'chain-001',
-    triggerIssueId: 'ISS-031',
-    sourceTableId: 'ds-002',
-    sourceTableName: 'GD_GIAODICH',
-    affectedTableId: 'ds-002',
-    affectedTableName: 'GD_GIAODICH',
-    affectedType: 'source',
-    eventType: 'notification_sent',
-    notificationRecipient: 'Tran Van Minh',
-    notificationChannel: 'email',
-    message: 'Cảnh báo gửi cho Tran Van Minh (owner bảng GD_GIAODICH): Dữ liệu bị lỗi, cần xử lý.',
-    timestamp: '2026-04-04T08:00:30Z',
-  },
-  {
-    id: 'ce-003',
-    chainId: 'chain-001',
-    triggerIssueId: 'ISS-031',
-    sourceTableId: 'ds-002',
-    sourceTableName: 'GD_GIAODICH',
-    affectedTableId: 'ds-006',
-    affectedTableName: 'BAO_CAO_NGAY',
-    affectedType: 'report',
-    eventType: 'status_changed',
-    previousStatus: 'active',
-    newStatus: 'waiting_data',
-    message: 'BAO_CAO_NGAY chuyển trạng thái "Chờ dữ liệu" do bảng nguồn GD_GIAODICH đang lỗi.',
-    timestamp: '2026-04-04T08:01:00Z',
-  },
-  {
-    id: 'ce-004',
-    chainId: 'chain-001',
-    triggerIssueId: 'ISS-031',
-    sourceTableId: 'ds-002',
-    sourceTableName: 'GD_GIAODICH',
-    affectedTableId: 'ds-006',
-    affectedTableName: 'BAO_CAO_NGAY',
-    affectedType: 'report',
-    eventType: 'notification_sent',
-    notificationRecipient: 'Le Thi Hoa',
-    notificationChannel: 'email',
-    message: 'Thông báo gửi cho Le Thi Hoa (owner BC BAO_CAO_NGAY): Bảng GD_GIAODICH đang lỗi, báo cáo đang chờ dữ liệu.',
-    timestamp: '2026-04-04T08:01:15Z',
-  },
-  {
-    id: 'ce-005',
-    chainId: 'chain-001',
-    triggerIssueId: 'ISS-031',
-    sourceTableId: 'ds-002',
-    sourceTableName: 'GD_GIAODICH',
-    affectedTableId: 'ds-015',
-    affectedTableName: 'KPI_KINHDOANH',
-    affectedType: 'kpi',
-    eventType: 'status_changed',
-    previousStatus: 'active',
-    newStatus: 'waiting_data',
-    message: 'KPI_KINHDOANH chuyển trạng thái "Chờ dữ liệu" do BAO_CAO_NGAY đang chờ dữ liệu.',
-    timestamp: '2026-04-04T08:01:30Z',
-  },
-  {
-    id: 'ce-006',
-    chainId: 'chain-001',
-    triggerIssueId: 'ISS-031',
-    sourceTableId: 'ds-002',
-    sourceTableName: 'GD_GIAODICH',
-    affectedTableId: 'ds-015',
-    affectedTableName: 'KPI_KINHDOANH',
-    affectedType: 'kpi',
-    eventType: 'notification_sent',
-    notificationRecipient: 'Nguyen Van An',
-    notificationChannel: 'sms',
-    message: 'Thông báo gửi cho Nguyen Van An (owner KPI KPI_KINHDOANH): Dữ liệu đang lỗi, chỉ tiêu đang chờ cập nhật.',
-    timestamp: '2026-04-04T08:01:45Z',
-  },
-  // The chain is still active - no resolution events yet for chain-001
-  // This represents current state: waiting for fix
-
-  // Chain 2: Resolved cascade — KH_KHACHHANG → QUAN_LY_RR (already resolved)
-  {
-    id: 'ce-101',
-    chainId: 'chain-002',
-    triggerIssueId: 'ISS-025',
-    sourceTableId: 'ds-003',
-    sourceTableName: 'KH_KHACHHANG',
-    affectedTableId: 'ds-003',
-    affectedTableName: 'KH_KHACHHANG',
-    affectedType: 'source',
-    eventType: 'cascade_triggered',
-    previousStatus: 'active',
-    newStatus: 'error',
-    message: 'Rule "duplicate_single MSISDN" FAIL (score: 62/100). Bảng KH_KHACHHANG chuyển trạng thái error.',
-    timestamp: '2026-04-03T06:00:00Z',
-  },
-  {
-    id: 'ce-102',
-    chainId: 'chain-002',
-    triggerIssueId: 'ISS-025',
-    sourceTableId: 'ds-003',
-    sourceTableName: 'KH_KHACHHANG',
-    affectedTableId: 'ds-012',
-    affectedTableName: 'QUAN_LY_RR',
-    affectedType: 'report',
-    eventType: 'status_changed',
-    previousStatus: 'active',
-    newStatus: 'waiting_data',
-    message: 'QUAN_LY_RR chuyển trạng thái "Chờ dữ liệu" do bảng nguồn KH_KHACHHANG đang lỗi.',
-    timestamp: '2026-04-03T06:01:00Z',
-  },
-  {
-    id: 'ce-103',
-    chainId: 'chain-002',
-    triggerIssueId: 'ISS-025',
-    sourceTableId: 'ds-003',
-    sourceTableName: 'KH_KHACHHANG',
-    affectedTableId: 'ds-003',
-    affectedTableName: 'KH_KHACHHANG',
-    affectedType: 'source',
-    eventType: 'resolved',
-    previousStatus: 'error',
-    newStatus: 'active',
-    message: 'KH_KHACHHANG đã sửa lỗi. Chạy lại rule → PASS (score: 97/100).',
-    timestamp: '2026-04-03T08:30:00Z',
-  },
-  {
-    id: 'ce-104',
-    chainId: 'chain-002',
-    triggerIssueId: 'ISS-025',
-    sourceTableId: 'ds-003',
-    sourceTableName: 'KH_KHACHHANG',
-    affectedTableId: 'ds-012',
-    affectedTableName: 'QUAN_LY_RR',
-    affectedType: 'report',
-    eventType: 'revalidation_started',
-    previousStatus: 'waiting_data',
-    newStatus: 'revalidating',
-    message: 'QUAN_LY_RR bắt đầu kiểm tra lại sau khi bảng nguồn KH_KHACHHANG đã OK.',
-    timestamp: '2026-04-03T09:00:00Z',
-  },
-  {
-    id: 'ce-105',
-    chainId: 'chain-002',
-    triggerIssueId: 'ISS-025',
-    sourceTableId: 'ds-003',
-    sourceTableName: 'KH_KHACHHANG',
-    affectedTableId: 'ds-012',
-    affectedTableName: 'QUAN_LY_RR',
-    affectedType: 'report',
-    eventType: 'resolved',
-    previousStatus: 'revalidating',
-    newStatus: 'active',
-    message: 'QUAN_LY_RR chạy lại thành công. Trạng thái chuyển về Active.',
-    timestamp: '2026-04-03T09:25:00Z',
-  },
-  {
-    id: 'ce-106',
-    chainId: 'chain-002',
-    triggerIssueId: 'ISS-025',
-    sourceTableId: 'ds-003',
-    sourceTableName: 'KH_KHACHHANG',
-    affectedTableId: 'ds-003',
-    affectedTableName: 'KH_KHACHHANG',
-    affectedType: 'source',
-    eventType: 'chain_completed',
-    message: 'Chuỗi cảnh báo KH_KHACHHANG → QUAN_LY_RR đã khôi phục hoàn toàn (3h30 từ phát hiện → hoàn tất).',
-    timestamp: '2026-04-03T09:30:00Z',
-  },
+  ev('ce-001', 'chain-001', 'iss-004', 'ds-013', 'ds-013', 'source', 'cascade_triggered', `Quá 05:30 chưa có phân vùng ${pd(1)} của L1_BCCS_TRANS_GW1. Bảng chuyển "Chờ dữ liệu".`, at(0, '06:00'), { previousStatus: 'active', newStatus: 'waiting_data' }),
+  ev('ce-002', 'chain-001', 'iss-004', 'ds-013', 'ds-020', 'report', 'status_changed', 'RPT_DOI_SOAT_BCCS_GW_NGAY chuyển "Chờ dữ liệu" do bảng nguồn chưa sẵn sàng.', at(0, '06:00'), { previousStatus: 'active', newStatus: 'waiting_data' }),
+  ev('ce-003', 'chain-001', 'iss-004', 'ds-013', 'ds-020', 'report', 'notification_sent', `Gửi Telegram nhóm "DQ - Cảnh báo VTM" và email ${OWNER.HA}: báo cáo đối soát có thể trễ.`, at(0, '06:01'), { notificationRecipient: OWNER.HA, notificationChannel: 'email' }),
+  ev('ce-004', 'chain-001', 'iss-004', 'ds-013', 'ds-013', 'source', 'resolved', 'Phân vùng ghi xong 06:34. Chạy lại DQ: 3/3 rule đạt điều kiện dữ liệu.', at(0, '06:38'), { previousStatus: 'waiting_data', newStatus: 'active' }),
+  ev('ce-005', 'chain-001', 'iss-004', 'ds-013', 'ds-020', 'report', 'revalidation_started', 'Tự chạy lại JOB_PYC_30955_DOI_SOAT_BCCS_GW và DQ báo cáo đối soát.', at(0, '08:40'), { previousStatus: 'waiting_data', newStatus: 'revalidating' }),
+  ev('ce-006', 'chain-001', 'iss-004', 'ds-013', 'ds-020', 'report', 'chain_completed', 'Báo cáo đối soát có dữ liệu 09:05, trở về Hoạt động. Còn cảnh báo chênh lệch 0,07% (iss-005).', at(0, '09:12'), { previousStatus: 'revalidating', newStatus: 'active' }),
+  ev('ce-101', 'chain-002', 'iss-009', TX, TX, 'source', 'cascade_triggered', 'Số dòng giảm 18% so với trung bình 7 ngày. Bảng chuyển trạng thái lỗi.', at(12, '06:50'), { previousStatus: 'active', newStatus: 'error' }),
+  ev('ce-102', 'chain-002', 'iss-009', TX, 'ds-018', 'report', 'status_changed', 'RPT_VTM_GIAO_DICH_NGAY tạm dừng gửi mail, chuyển "Chờ dữ liệu".', at(12, '06:51'), { previousStatus: 'active', newStatus: 'waiting_data' }),
+  ev('ce-103', 'chain-002', 'iss-009', TX, 'ds-021', 'kpi', 'status_changed', 'KPI_VTM_GTGD_THANG chuyển "Chờ dữ liệu".', at(12, '06:51'), { previousStatus: 'active', newStatus: 'waiting_data' }),
+  ev('ce-104', 'chain-002', 'iss-009', TX, 'ds-018', 'report', 'notification_sent', `Báo ${OWNER.HA} và đơn vị nhận báo cáo: báo cáo ngày gửi muộn.`, at(12, '06:52'), { notificationRecipient: OWNER.HA, notificationChannel: 'email' }),
+  ev('ce-105', 'chain-002', 'iss-009', TX, TX, 'source', 'resolved', 'Đã nạp bù SPI và chạy lại job L2. Số dòng 10.297.553, DQ đạt.', at(12, '11:40'), { previousStatus: 'error', newStatus: 'active' }),
+  ev('ce-106', 'chain-002', 'iss-009', TX, 'ds-018', 'report', 'revalidation_started', 'Chạy lại báo cáo ngày và KPI tháng.', at(12, '11:45'), { previousStatus: 'waiting_data', newStatus: 'revalidating' }),
+  ev('ce-107', 'chain-002', 'iss-009', TX, 'ds-021', 'kpi', 'chain_completed', 'Báo cáo và KPI cập nhật xong, gửi lại mail 12:20. Chuỗi khôi phục sau 5 giờ 35 phút.', at(12, '12:25'), { previousStatus: 'revalidating', newStatus: 'active' }),
 ]
 
-// Reconciliation results — derived from rules r-029, r-030, r-032
+// ════════════════════════════════════════════════════════════════════════════
+// Kết quả đối soát báo cáo
+// ════════════════════════════════════════════════════════════════════════════
+
+function recon(id: string, r: QualityRule, reportColumn: string, sourceColumn: string, sourceValue: number, reportValue: number): ReconciliationResult {
+  const cfg = r.metricConfig!
+  const variance = Math.round(Math.abs(reportValue - sourceValue) / sourceValue * 10000) / 100
+  return {
+    id, ruleId: r.id, ruleName: r.name, metricType: cfg.metricType,
+    reportTableId: r.tableId, reportTableName: r.tableName, reportColumn,
+    sourceTableId: cfg.sourceTableId!, sourceTableName: T[cfg.sourceTableId!], sourceColumn,
+    reportValue, sourceValue, variance, tolerancePct: cfg.tolerancePct ?? 0,
+    result: r.lastResult === 'fail' ? 'fail' : r.lastResult === 'warning' ? 'warning' : 'pass',
+    qualityScore: r.lastScore!, checkedAt: r.lastRunAt!,
+  }
+}
+
 export const reconciliationResults: ReconciliationResult[] = [
-  {
-    id: 'recon-001',
-    ruleId: 'r-029',
-    ruleName: 'BC - Đối soát tổng giao dịch ngày',
-    metricType: 'aggregate_reconciliation',
-    reportTableId: 'ds-006',
-    reportTableName: 'BAO_CAO_NGAY',
-    reportColumn: 'THUC_TE',
-    sourceTableId: 'ds-002',
-    sourceTableName: 'GD_GIAODICH',
-    sourceColumn: 'SO_TIEN',
-    sourceValue: 1523456000,
-    reportValue: 1525283947,
-    variance: 0.12,
-    tolerancePct: 0.1,
-    result: 'warning',
-    qualityScore: 92.5,
-    checkedAt: '2026-03-28T09:00:00',
-  },
-  {
-    id: 'recon-002',
-    ruleId: 'r-030',
-    ruleName: 'BC - Số dòng báo cáo khớp nguồn',
-    metricType: 'report_row_count_match',
-    reportTableId: 'ds-006',
-    reportTableName: 'BAO_CAO_NGAY',
-    reportColumn: 'COUNT(*)',
-    sourceTableId: 'ds-002',
-    sourceTableName: 'GD_GIAODICH',
-    sourceColumn: 'COUNT(DISTINCT NGAY_GD)',
-    sourceValue: 31,
-    reportValue: 31,
-    variance: 0.0,
-    tolerancePct: 1,
-    result: 'pass',
-    qualityScore: 98.0,
-    checkedAt: '2026-03-28T09:00:00',
-  },
-  {
-    id: 'recon-003',
-    ruleId: 'r-032',
-    ruleName: 'RR - Đối soát SUM rủi ro với nguồn',
-    metricType: 'aggregate_reconciliation',
-    reportTableId: 'ds-012',
-    reportTableName: 'QUAN_LY_RR',
-    reportColumn: 'DIEM_RR',
-    sourceTableId: 'ds-001',
-    sourceTableName: 'KH_KHACHHANG',
-    sourceColumn: 'DIEM_RR',
-    sourceValue: 847523,
-    reportValue: 846845,
-    variance: 0.08,
-    tolerancePct: 0.5,
-    result: 'pass',
-    qualityScore: 96.0,
-    checkedAt: '2026-03-28T04:00:00',
-  },
+  recon('recon-001', ruleId('ds-018', 'Đối soát tổng GTGD'), 'SUM(TONG_GTGD)', "SUM(trans_amount) WHERE trans_status = '1'", 8461273904500, 8461281145200),
+  recon('recon-002', ruleId('ds-018', 'Số dòng khớp'), 'COUNT(*)', 'COUNT(DISTINCT service_code, MONEY_SOURCE, level_id_1)', 18426, 18426),
+  recon('recon-003', ruleId('ds-019', 'Đối soát số KH'), 'SUM(SL_KH_MO_MOI)', 'COUNT(cust_id) mở trong ngày', 41287, 41264),
+  recon('recon-004', ruleId('ds-020', 'Chênh lệch tiền'), 'SUM(TONG_TIEN_GW)', 'SUM(trans_amount) L2, PARTITION_SOURCE = BCCS', 2714035200000, 2715934800000),
 ]
 
-// KPI Period Results — điểm chất lượng theo kỳ
+// ════════════════════════════════════════════════════════════════════════════
+// Điểm KPI theo kỳ
+// ════════════════════════════════════════════════════════════════════════════
+
+function kpiRows(kpiId: string, history: number[], ruleScores: number[][]): KpiPeriodResult[] {
+  const rs = mockRules.filter(r => r.tableId === kpiId)
+  return history.map((q, i) => ({
+    kpiId, period: month(history.length - i), qualityScore: q, previousScore: i > 0 ? history[i - 1] : q - 1,
+    ruleResults: rs.map((r, j) => {
+      const score = ruleScores[i][j] ?? r.lastScore!
+      return { ruleId: r.id, ruleName: r.name, score, result: score >= r.threshold.warning ? 'pass' : score >= r.threshold.critical ? 'warning' : 'fail' }
+    }),
+  }))
+}
+
 export const kpiPeriodResults: KpiPeriodResult[] = [
-  // KPI_KINHDOANH (ds-015) — parent
-  { kpiId: 'ds-015', period: '2026-01', qualityScore: 80, previousScore: 75, ruleResults: [
-    { ruleId: 'r-033', ruleName: 'KPI - Biến động chỉ tiêu ≤ 30%', score: 74, result: 'warning' },
-    { ruleId: 'r-034', ruleName: 'KPI - Đầy đủ kỳ tháng', score: 96, result: 'pass' },
-    { ruleId: 'r-035', ruleName: 'KPI - Tổng chi nhánh = tổng công ty', score: 98, result: 'pass' },
-  ]},
-  { kpiId: 'ds-015', period: '2026-02', qualityScore: 77, previousScore: 80, ruleResults: [
-    { ruleId: 'r-033', ruleName: 'KPI - Biến động chỉ tiêu ≤ 30%', score: 72, result: 'warning' },
-    { ruleId: 'r-034', ruleName: 'KPI - Đầy đủ kỳ tháng', score: 97, result: 'pass' },
-    { ruleId: 'r-035', ruleName: 'KPI - Tổng chi nhánh = tổng công ty', score: 99, result: 'pass' },
-  ]},
-  { kpiId: 'ds-015', period: '2026-03', qualityScore: 77, previousScore: 77, ruleResults: [
-    { ruleId: 'r-033', ruleName: 'KPI - Biến động chỉ tiêu ≤ 30%', score: 72, result: 'warning' },
-    { ruleId: 'r-034', ruleName: 'KPI - Đầy đủ kỳ tháng', score: 97, result: 'pass' },
-    { ruleId: 'r-035', ruleName: 'KPI - Tổng chi nhánh = tổng công ty', score: 99.2, result: 'pass' },
-  ]},
-  // KPI_DOANHTHU_CN (ds-016)
-  { kpiId: 'ds-016', period: '2026-01', qualityScore: 82, previousScore: 78, ruleResults: [
-    { ruleId: 'r-036', ruleName: 'KPI CN - Biến động doanh thu ≤ 25%', score: 85, result: 'pass' },
-    { ruleId: 'r-037', ruleName: 'KPI CN - Đầy đủ kỳ tháng', score: 94, result: 'pass' },
-  ]},
-  { kpiId: 'ds-016', period: '2026-02', qualityScore: 86, previousScore: 82, ruleResults: [
-    { ruleId: 'r-036', ruleName: 'KPI CN - Biến động doanh thu ≤ 25%', score: 90, result: 'pass' },
-    { ruleId: 'r-037', ruleName: 'KPI CN - Đầy đủ kỳ tháng', score: 95, result: 'pass' },
-  ]},
-  { kpiId: 'ds-016', period: '2026-03', qualityScore: 85, previousScore: 86, ruleResults: [
-    { ruleId: 'r-036', ruleName: 'KPI CN - Biến động doanh thu ≤ 25%', score: 88.5, result: 'pass' },
-    { ruleId: 'r-037', ruleName: 'KPI CN - Đầy đủ kỳ tháng', score: 96, result: 'pass' },
-  ]},
-  // KPI_DOANHTHU_ONLINE (ds-017)
-  { kpiId: 'ds-017', period: '2026-01', qualityScore: 88, previousScore: 84, ruleResults: [
-    { ruleId: 'r-038', ruleName: 'KPI Online - Biến động ≤ 35%', score: 90, result: 'pass' },
-    { ruleId: 'r-039', ruleName: 'KPI Online - Đầy đủ kỳ tháng', score: 93, result: 'pass' },
-  ]},
-  { kpiId: 'ds-017', period: '2026-02', qualityScore: 90, previousScore: 88, ruleResults: [
-    { ruleId: 'r-038', ruleName: 'KPI Online - Biến động ≤ 35%', score: 92, result: 'pass' },
-    { ruleId: 'r-039', ruleName: 'KPI Online - Đầy đủ kỳ tháng', score: 95, result: 'pass' },
-  ]},
-  { kpiId: 'ds-017', period: '2026-03', qualityScore: 91, previousScore: 90, ruleResults: [
-    { ruleId: 'r-038', ruleName: 'KPI Online - Biến động ≤ 35%', score: 93, result: 'pass' },
-    { ruleId: 'r-039', ruleName: 'KPI Online - Đầy đủ kỳ tháng', score: 95.5, result: 'pass' },
-  ]},
-  // KPI_CHIPHI (ds-018)
-  { kpiId: 'ds-018', period: '2026-01', qualityScore: 78, previousScore: 72, ruleResults: [
-    { ruleId: 'r-040', ruleName: 'KPI CP - Biến động chi phí ≤ 20%', score: 80, result: 'pass' },
-    { ruleId: 'r-041', ruleName: 'KPI CP - Đầy đủ phân loại chi phí', score: 88, result: 'pass' },
-  ]},
-  { kpiId: 'ds-018', period: '2026-02', qualityScore: 75, previousScore: 78, ruleResults: [
-    { ruleId: 'r-040', ruleName: 'KPI CP - Biến động chi phí ≤ 20%', score: 74, result: 'warning' },
-    { ruleId: 'r-041', ruleName: 'KPI CP - Đầy đủ phân loại chi phí', score: 91, result: 'pass' },
-  ]},
-  { kpiId: 'ds-018', period: '2026-03', qualityScore: 73, previousScore: 75, ruleResults: [
-    { ruleId: 'r-040', ruleName: 'KPI CP - Biến động chi phí ≤ 20%', score: 76, result: 'warning' },
-    { ruleId: 'r-041', ruleName: 'KPI CP - Đầy đủ phân loại chi phí', score: 90, result: 'pass' },
-  ]},
-  // KPI_LOINHUAN (ds-019)
-  { kpiId: 'ds-019', period: '2026-01', qualityScore: 72, previousScore: 68, ruleResults: [
-    { ruleId: 'r-042', ruleName: 'KPI LN - Biến động lợi nhuận ≤ 30%', score: 68, result: 'warning' },
-    { ruleId: 'r-043', ruleName: 'KPI LN - Tổng con = tổng cha', score: 60, result: 'fail' },
-  ]},
-  { kpiId: 'ds-019', period: '2026-02', qualityScore: 70, previousScore: 72, ruleResults: [
-    { ruleId: 'r-042', ruleName: 'KPI LN - Biến động lợi nhuận ≤ 30%', score: 66, result: 'warning' },
-    { ruleId: 'r-043', ruleName: 'KPI LN - Tổng con = tổng cha', score: 62, result: 'fail' },
-  ]},
-  { kpiId: 'ds-019', period: '2026-03', qualityScore: 68, previousScore: 70, ruleResults: [
-    { ruleId: 'r-042', ruleName: 'KPI LN - Biến động lợi nhuận ≤ 30%', score: 65, result: 'warning' },
-    { ruleId: 'r-043', ruleName: 'KPI LN - Tổng con = tổng cha', score: 58, result: 'fail' },
-  ]},
+  ...kpiRows('ds-021', [95, 96, 96], [[95.8, 99.1, 100], [96.9, 99.5, 100], [96.5, 99.4, 100]]),
+  ...kpiRows('ds-022', [94, 95, 96], [[93.6], [94.8], [95.2]]),
+  ...kpiRows('ds-023', [96, 96, 96], [[96.4], [97.0], [97.1]]),
+  ...kpiRows('ds-024', [95, 92, 95], [[95.5], [91.0], [93.8]]),
+  ...kpiRows('ds-025', [96, 97, 97], [[97.6, 100], [98.0, 100], [98.2, 100]]),
 ]
 
 export function getDownstreamJobs(tableId: string): PipelineJob[] {

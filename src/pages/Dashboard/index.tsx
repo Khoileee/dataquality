@@ -18,7 +18,7 @@ import {
   Table, TableHeader, TableBody, TableRow, TableHead, TableCell,
 } from '@/components/ui/table'
 import { getScoreColor, getScoreBarColor, formatDateTime } from '@/lib/utils'
-import { mockDataSources, mockIssues, mockTrendData, mockRules, cascadeChains, mockSchedules, mockNotifications } from '@/data/mockData'
+import { mockDataSources, mockIssues, mockTrendData, mockRules, cascadeChains, mockSchedules, mockNotifications, mockDashboardStats } from '@/data/mockData'
 import type { QualityDimension, ModuleType } from '@/types'
 
 const MODULE_LABELS: Record<ModuleType, string> = {
@@ -32,14 +32,16 @@ const MODULE_COLORS: Record<ModuleType, string> = {
   kpi: 'bg-purple-50 text-purple-700 border-purple-200',
 }
 
-const dimensionRows: { key: QualityDimension; score: number }[] = [
-  { key: 'completeness', score: 87 },
-  { key: 'validity', score: 81 },
-  { key: 'consistency', score: 73 },
-  { key: 'uniqueness', score: 96 },
-  { key: 'accuracy', score: 74 },
-  { key: 'timeliness', score: 63 },
-]
+const AVG_SCORE = mockDashboardStats.avgHealthScore
+const SCORE_DELTA = Math.round((mockTrendData[mockTrendData.length - 1].score - mockTrendData[mockTrendData.length - 2].score) * 10) / 10
+const OPEN_ISSUES = mockIssues.filter(i => !['resolved', 'closed'].includes(i.status)).length
+const NEW_TODAY = mockIssues.filter(i => new Date(i.detectedAt).toDateString() === new Date().toDateString()).length
+
+const DIM_KEYS: QualityDimension[] = ['completeness', 'validity', 'consistency', 'uniqueness', 'accuracy', 'timeliness']
+const dimensionRows: { key: QualityDimension; score: number }[] = DIM_KEYS.map(key => ({
+  key,
+  score: Math.round(mockDataSources.reduce((sum, ds) => sum + ds.dimensionScores[key], 0) / mockDataSources.length * 10) / 10,
+}))
 
 const TRENDS = ['↑', '↓']
 function fakeTrend(id: string) {
@@ -55,15 +57,16 @@ const TIME_RANGE_OPTIONS: { value: TimeRange; label: string }[] = [
 ]
 
 // A6: Top failed rules mock data
+// Số lần vi phạm 30 ngày gần nhất, gộp theo mẫu quy tắc
 const topFailedRules = [
-  { ruleName: 'NOT NULL — Mã KH', dimension: 'completeness' as QualityDimension, failCount: 47, tables: 12 },
-  { ruleName: 'Format Regex — SĐT', dimension: 'validity' as QualityDimension, failCount: 38, tables: 8 },
-  { ruleName: 'Referential Integrity — Mã CN', dimension: 'consistency' as QualityDimension, failCount: 31, tables: 6 },
-  { ruleName: 'Freshness — Dữ liệu cũ', dimension: 'timeliness' as QualityDimension, failCount: 28, tables: 15 },
-  { ruleName: 'Value Range — Số tiền', dimension: 'accuracy' as QualityDimension, failCount: 24, tables: 5 },
-  { ruleName: 'Duplicate — CCCD', dimension: 'uniqueness' as QualityDimension, failCount: 19, tables: 4 },
-  { ruleName: 'Fill Rate — Email', dimension: 'completeness' as QualityDimension, failCount: 16, tables: 7 },
-  { ruleName: 'Row Count — Thiếu dòng', dimension: 'completeness' as QualityDimension, failCount: 12, tables: 3 },
+  { ruleName: 'On time — Phân vùng sẵn sàng đúng giờ', dimension: 'timeliness' as QualityDimension, failCount: 11, tables: 6 },
+  { ruleName: 'Fill rate — Tỷ lệ điền tối thiểu', dimension: 'completeness' as QualityDimension, failCount: 8, tables: 3 },
+  { ruleName: 'Format regex — Số thuê bao 84xxxxxxxxx', dimension: 'validity' as QualityDimension, failCount: 6, tables: 1 },
+  { ruleName: 'Custom expression — final_amount khớp công thức', dimension: 'consistency' as QualityDimension, failCount: 5, tables: 1 },
+  { ruleName: 'Format regex — Số giấy tờ 9/12 chữ số', dimension: 'validity' as QualityDimension, failCount: 4, tables: 1 },
+  { ruleName: 'Reconciliation — Đối soát tổng với nguồn', dimension: 'accuracy' as QualityDimension, failCount: 3, tables: 2 },
+  { ruleName: 'Volume change — Biến động số dòng', dimension: 'completeness' as QualityDimension, failCount: 2, tables: 2 },
+  { ruleName: 'Duplicate — Khoá chính không trùng', dimension: 'uniqueness' as QualityDimension, failCount: 1, tables: 1 },
 ]
 
 const DIMENSION_BAR_COLORS: Record<QualityDimension, string> = {
@@ -240,10 +243,10 @@ export function Dashboard() {
                   Điểm chất lượng TB
                   <InfoTooltip text="Trung bình điểm DQ của tất cả bảng đã quét. Công thức: TB(table scores). Mỗi table score = TB 6 chiều" />
                 </p>
-                <p className="text-3xl font-bold text-gray-900 mt-1">78.4</p>
-                <p className="text-xs text-green-600 mt-2 flex items-center gap-1">
-                  <span>↑</span>
-                  <span>+1.2 so với hôm qua</span>
+                <p className="text-3xl font-bold text-gray-900 mt-1">{AVG_SCORE.toLocaleString('vi-VN')}</p>
+                <p className={`text-xs mt-2 flex items-center gap-1 ${SCORE_DELTA >= 0 ? 'text-green-600' : 'text-amber-600'}`}>
+                  <span>{SCORE_DELTA >= 0 ? '↑' : '↓'}</span>
+                  <span>{SCORE_DELTA >= 0 ? '+' : '−'}{Math.abs(SCORE_DELTA).toLocaleString('vi-VN')} so với hôm qua</span>
                 </p>
               </div>
               <div className="w-12 h-12 rounded-full bg-green-100 flex items-center justify-center flex-shrink-0">
@@ -262,10 +265,10 @@ export function Dashboard() {
                   Vấn đề đang mở
                   <InfoTooltip text="Số vấn đề DQ chưa được xử lý (trạng thái: Mới, Đang xử lý)" />
                 </p>
-                <p className="text-3xl font-bold text-red-600 mt-1">12</p>
+                <p className="text-3xl font-bold text-red-600 mt-1">{OPEN_ISSUES}</p>
                 <p className="text-xs text-red-500 mt-2 flex items-center gap-1">
                   <span>↑</span>
-                  <span>+3 vấn đề mới hôm nay</span>
+                  <span>+{NEW_TODAY} vấn đề mới hôm nay</span>
                 </p>
               </div>
               <div className="w-12 h-12 rounded-full bg-red-100 flex items-center justify-center flex-shrink-0">
@@ -334,11 +337,11 @@ export function Dashboard() {
             <CardTitle className="text-base">Điểm tổng thể</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col items-center gap-3 pb-6">
-            <ScoreGauge score={78} />
+            <ScoreGauge score={Math.round(AVG_SCORE)} />
             <div className="text-center">
               <p className="text-sm font-medium text-gray-700">Điểm chất lượng trung bình</p>
               <p className="text-xs text-gray-400 mt-0.5">Cập nhật: vừa xong</p>
-              <p className="text-xs text-green-600 mt-1">↑ +1.2 so với hôm qua</p>
+              <p className={`text-xs mt-1 ${SCORE_DELTA >= 0 ? 'text-green-600' : 'text-amber-600'}`}>{SCORE_DELTA >= 0 ? '↑ +' : '↓ −'}{Math.abs(SCORE_DELTA).toLocaleString('vi-VN')} so với hôm qua</p>
             </div>
           </CardContent>
         </Card>

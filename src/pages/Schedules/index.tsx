@@ -240,7 +240,7 @@ function ScheduleDialog({ open, editSchedule, initialTableId, onClose, onSave }:
       <div className="space-y-4">
         <div className="space-y-1.5">
           <Label>Tên lịch chạy <span className="text-red-500">*</span></Label>
-          <Input value={form.name} onChange={set('name')} placeholder="VD: KH_KHACHHANG - Hàng ngày" />
+          <Input value={form.name} onChange={set('name')} placeholder="VD: DQ_L2_VTM_MERCHANT - Hằng ngày" />
         </div>
 
         <div className="space-y-1.5">
