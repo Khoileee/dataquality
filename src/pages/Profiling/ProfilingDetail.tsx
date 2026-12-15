@@ -254,8 +254,8 @@ export function ProfilingDetail() {
                           <div className="flex items-center justify-between mb-0.5">
                             <span
                               className={`text-xs font-medium ${
-                                col.nullRate < 1
-                                  ? 'text-green-600'
+                                col.nullable || col.nullRate < 1
+                                  ? (col.nullable ? 'text-gray-500' : 'text-green-600')
                                   : col.nullRate <= 5
                                   ? 'text-amber-600'
                                   : 'text-red-600'
@@ -267,8 +267,8 @@ export function ProfilingDetail() {
                           <div className="h-1.5 w-full bg-gray-100 rounded-full overflow-hidden">
                             <div
                               className={`h-full rounded-full ${
-                                col.nullRate < 1
-                                  ? 'bg-green-400'
+                                col.nullable || col.nullRate < 1
+                                  ? (col.nullable ? 'bg-gray-300' : 'bg-green-400')
                                   : col.nullRate <= 5
                                   ? 'bg-amber-400'
                                   : 'bg-red-400'

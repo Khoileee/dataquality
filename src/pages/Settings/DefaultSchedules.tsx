@@ -31,15 +31,15 @@ export function DefaultSchedules() {
   const [saved, setSaved] = useState(false)
   const [tiers, setTiers] = useState<TierConfig[]>([
     {
-      id: 'L1', name: 'Nhóm L1 – Dữ liệu quan trọng', description: 'Các bảng dữ liệu cốt lõi ảnh hưởng trực tiếp đến vận hành kinh doanh', examples: 'GD_GIAODICH, KH_KHACHHANG, TK_TAIKHOAN', icon: Database, borderColor: 'border-red-300', bgColor: 'bg-red-50',
-      frequency: 'hourly', runTime: '00:00', selectedDays: [], notifyOnFail: true, active: true,
+      id: 'L1', name: 'Nhóm L1 – Dữ liệu trọng yếu', description: 'Bảng giao dịch, khách hàng và cổng nguồn ảnh hưởng trực tiếp tới báo cáo vận hành', examples: 'L2_VTM_TRANSACTION_GROUP_V02, L2_VTM_CUSTOMER, L1_BCCS_TRANS_GW', icon: Database, borderColor: 'border-red-300', bgColor: 'bg-red-50',
+      frequency: 'daily', runTime: '06:45', selectedDays: [], notifyOnFail: true, active: true,
     },
     {
-      id: 'L2', name: 'Nhóm L2 – Dữ liệu quan trọng vừa', description: 'Báo cáo, hợp đồng, sản phẩm – cập nhật hàng ngày', examples: 'HOP_DONG, BAO_CAO_NGAY, SP_SANPHAM, KPI_KINHDOANH', icon: Clock, borderColor: 'border-amber-300', bgColor: 'bg-amber-50',
-      frequency: 'daily', runTime: '06:00', selectedDays: [], notifyOnFail: true, active: true,
+      id: 'L2', name: 'Nhóm L2 – Báo cáo và chỉ tiêu', description: 'Báo cáo theo phiếu PYC, chỉ tiêu KPI – kiểm tra trước giờ gửi số liệu', examples: 'RPT_VTM_GIAO_DICH_NGAY, RPT_DOI_SOAT_BCCS_GW_NGAY, KPI_VTM_GTGD_THANG', icon: Clock, borderColor: 'border-amber-300', bgColor: 'bg-amber-50',
+      frequency: 'daily', runTime: '07:45', selectedDays: [], notifyOnFail: true, active: true,
     },
     {
-      id: 'L3', name: 'Nhóm L3 – Dữ liệu tham chiếu', description: 'Danh mục, phân quyền, cấu hình hệ thống – ít thay đổi', examples: 'DM_TIENTE, DM_CHINHANH, PHAN_QUYEN', icon: Archive, borderColor: 'border-green-300', bgColor: 'bg-green-50',
+      id: 'L3', name: 'Nhóm L3 – Dữ liệu tham chiếu', description: 'Token liên kết, nguồn tiền phụ – ít thay đổi', examples: 'L1_BANKPLUS_LINK_BANK_TOKEN, L1_BANKPLUS_NAPAS_TOKEN, L1_BANKPLUS_EBANKING_SOURCE', icon: Archive, borderColor: 'border-green-300', bgColor: 'bg-green-50',
       frequency: 'weekly', runTime: '08:00', selectedDays: [0], notifyOnFail: false, active: true,
     },
   ])

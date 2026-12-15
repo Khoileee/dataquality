@@ -182,10 +182,10 @@ export function Sidebar() {
         <div className="flex items-center gap-2.5">
           <div className="h-8 w-8 rounded-full flex items-center justify-center text-white font-semibold text-xs shrink-0"
             style={{ background: 'linear-gradient(135deg, #3b82f6, #6366f1)' }}>
-            AD
+            ĐT
           </div>
           <div className="min-w-0">
-            <div className="text-sm font-medium truncate" style={{ color: '#cbd5e1' }}>Nguyễn Văn Admin</div>
+            <div className="text-sm font-medium truncate" style={{ color: '#cbd5e1' }}>Lương Đức Toàn</div>
             <div className="text-xs" style={{ color: '#475569' }}>Quản trị viên</div>
           </div>
         </div>

@@ -25,12 +25,12 @@ const DIMENSIONS: QualityDimension[] = ['completeness', 'validity', 'consistency
 
 // Module-level store so Rules page can read current global thresholds
 const _globalThresholds: Record<QualityDimension, { warning: number; critical: number }> = {
-  completeness: { warning: 90, critical: 80 },
-  validity: { warning: 85, critical: 70 },
-  consistency: { warning: 85, critical: 70 },
-  uniqueness: { warning: 95, critical: 90 },
-  accuracy: { warning: 85, critical: 70 },
-  timeliness: { warning: 80, critical: 60 },
+  completeness: { warning: 95, critical: 90 },
+  validity: { warning: 95, critical: 90 },
+  consistency: { warning: 93, critical: 85 },
+  uniqueness: { warning: 98, critical: 95 },
+  accuracy: { warning: 93, critical: 85 },
+  timeliness: { warning: 90, critical: 80 },
 }
 
 export function getGlobalThreshold(dim: QualityDimension): { warning: number; critical: number } {
@@ -61,7 +61,7 @@ export function Thresholds() {
   const [searchTable, setSearchTable] = useState('')
   const [showDialog, setShowDialog] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [form, setForm] = useState({ tableId: '', tableName: '', dimension: 'completeness' as QualityDimension, warning: 90, critical: 80 })
+  const [form, setForm] = useState({ tableId: '', tableName: '', dimension: 'completeness' as QualityDimension, warning: 95, critical: 90 })
 
   const handleSaveGlobal = () => {
     // Persist to module-level so Rules page can read
@@ -76,7 +76,7 @@ export function Thresholds() {
 
   const openAdd = () => {
     setEditingId(null)
-    setForm({ tableId: '', tableName: '', dimension: 'completeness', warning: 90, critical: 80 })
+    setForm({ tableId: '', tableName: '', dimension: 'completeness', warning: 95, critical: 90 })
     setShowDialog(true)
   }
 

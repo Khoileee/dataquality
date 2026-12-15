@@ -24,6 +24,7 @@ import { InfoTooltip } from '@/components/common/InfoTooltip'
 import { getScoreColor, getScoreBarColor, formatDateTime } from '@/lib/utils'
 import { Switch } from '@/components/ui/switch'
 import { mockDataSources, mockUsers, mockTableProfiles, mockColumnProfiles, mockRuleTemplates } from '@/data/mockData'
+import { TABLE_COLUMNS } from '@/data/columnProfiles'
 import { DimensionBadge, DIMENSION_CONFIG } from '@/components/common/DimensionBadge'
 import { getGlobalThreshold } from '../Thresholds'
 import type { DataSource, ModuleType, PeriodType, QualityDimension, TableProfileTemplate, ColumnProfileTemplate, RuleTemplate } from '@/types'
@@ -32,58 +33,29 @@ const PAGE_SIZE = 10
 
 const DIMENSIONS: QualityDimension[] = ['completeness', 'validity', 'consistency', 'uniqueness', 'accuracy', 'timeliness']
 
-const SQLWF_TABLES = [
-  { name: 'KH_KHACHHANG', area: 'bi_customer_zone', mode: 'append' as const, partitionBy: 'daily' as const, owner: 'Nguyễn Văn A' },
-  { name: 'KH_TAIKHOAN', area: 'bi_customer_zone', mode: 'append' as const, partitionBy: 'daily' as const, owner: 'Nguyễn Văn A' },
-  { name: 'GD_GIAODICH', area: 'bi_transaction_zone', mode: 'append' as const, partitionBy: 'daily' as const, owner: 'Trần Thị B' },
-  { name: 'GD_GIAODICH_CTT', area: 'bi_transaction_zone', mode: 'append' as const, partitionBy: 'daily' as const, owner: 'Trần Thị B' },
-  { name: 'TK_SOTIETKIEM', area: 'bi_saving_zone', mode: 'overwrite' as const, partitionBy: 'monthly' as const, owner: 'Lê Văn C' },
-  { name: 'SP_SANPHAM', area: 'bi_product_zone', mode: 'overwrite' as const, partitionBy: 'none' as const, owner: 'Phạm Thị D' },
-  { name: 'BC_DOANHTHU_NGAY', area: 'bi_report_zone', mode: 'overwrite' as const, partitionBy: 'daily' as const, owner: 'Trần Thị B' },
-  { name: 'BC_TONGHOP_THANG', area: 'bi_report_zone', mode: 'overwrite' as const, partitionBy: 'monthly' as const, owner: 'Nguyễn Văn A' },
-  { name: 'DM_CHINHANH', area: 'bi_master_zone', mode: 'overwrite' as const, partitionBy: 'none' as const, owner: 'Phạm Thị D' },
-  { name: 'DM_NHANVIEN', area: 'bi_master_zone', mode: 'overwrite' as const, partitionBy: 'none' as const, owner: 'Lê Văn C' },
-  { name: 'AML_GIAODICH_NGHINGO', area: 'bi_aml_zone', mode: 'append' as const, partitionBy: 'daily' as const, owner: 'Nguyễn Văn A' },
-  { name: 'WALLET_VIEN', area: 'bi_wallet_zone', mode: 'append' as const, partitionBy: 'daily' as const, owner: 'Trần Thị B' },
+// ── Bảng đang có trên SQLWF (Quản lý bảng) — nguồn chọn khi đăng ký giám sát ──
+type SqlwfTable = { name: string; area: string; mode: 'append' | 'overwrite'; partitionBy: 'daily' | 'monthly' | 'none'; owner: string; hdfsLayer: 'L1' | 'L2' | 'L6' }
+const SQLWF_TABLES: SqlwfTable[] = [
+  ...mockDataSources.map(ds => ({
+    name: ds.tableName, area: ds.area ?? ds.schema, mode: ds.mode ?? 'overwrite', partitionBy: ds.partitionBy ?? 'none',
+    owner: ds.owner, hdfsLayer: (ds.hdfsLayer ?? 'L6') as SqlwfTable['hdfsLayer'],
+  })),
+  // Chưa đăng ký giám sát
+  { name: 'L1_BANKPLUS_CUST_REG_DISBURSEMENT', area: 'bi_raw_zone', mode: 'overwrite', partitionBy: 'none', owner: 'Lê Hoàng Nam', hdfsLayer: 'L1' },
+  { name: 'L1_BANKPLUS_ACCOUNT', area: 'bi_raw_zone', mode: 'overwrite', partitionBy: 'none', owner: 'Lê Hoàng Nam', hdfsLayer: 'L1' },
+  { name: 'L1_SPI_EVN_BILL_TRANS_GW', area: 'bi_raw_zone', mode: 'append', partitionBy: 'daily', owner: 'Nguyễn Thu Hà', hdfsLayer: 'L1' },
+  { name: 'L2_VTM_MERCHANT', area: 'bi_business_zone', mode: 'overwrite', partitionBy: 'none', owner: 'Nguyễn Thu Hà', hdfsLayer: 'L2' },
+  { name: 'L2_VTM_VOUCHER_USAGE', area: 'bi_business_zone', mode: 'append', partitionBy: 'daily', owner: 'Nguyễn Thu Hà', hdfsLayer: 'L2' },
+  { name: 'L2_VTM_SAVING_ACCOUNT', area: 'bi_business_zone', mode: 'overwrite', partitionBy: 'daily', owner: 'Phạm Đức Anh', hdfsLayer: 'L2' },
+  { name: 'RPT_VTM_GIAO_DICH_THANG', area: 'bi_business_zone', mode: 'overwrite', partitionBy: 'monthly', owner: 'Nguyễn Thu Hà', hdfsLayer: 'L6' },
 ]
 
-// ── HDFS Table Registry — danh sách bảng đã đăng ký trong HDFS (demo data) ──
+// ── HDFS Table Registry — bảng đã đăng ký trên HDFS, schema = area SQLWF ──
 const HDFS_TABLE_REGISTRY: Array<{
   name: string
   schema: string
   hdfsLayer: 'L1' | 'L2' | 'L3' | 'L4' | 'L5' | 'L6'
-}> = [
-  // L1 — Raw
-  { name: 'KH_KHACHHANG_RAW', schema: 'RAW', hdfsLayer: 'L1' },
-  { name: 'GD_GIAODICH_RAW', schema: 'RAW', hdfsLayer: 'L1' },
-  { name: 'TK_TAIKHOAN_RAW', schema: 'RAW', hdfsLayer: 'L1' },
-  // L2 — Cleansed
-  { name: 'KH_KHACHHANG', schema: 'CORE', hdfsLayer: 'L2' },
-  { name: 'KH_TAIKHOAN', schema: 'CORE', hdfsLayer: 'L2' },
-  { name: 'GD_GIAODICH', schema: 'CORE', hdfsLayer: 'L2' },
-  { name: 'GD_GIAODICH_CTT', schema: 'CORE', hdfsLayer: 'L2' },
-  { name: 'TK_SOTIETKIEM', schema: 'CORE', hdfsLayer: 'L2' },
-  { name: 'SP_SANPHAM', schema: 'CORE', hdfsLayer: 'L2' },
-  { name: 'HOP_DONG', schema: 'CORE', hdfsLayer: 'L2' },
-  // L3 — Standardized
-  { name: 'DM_CHINHANH', schema: 'DM', hdfsLayer: 'L3' },
-  { name: 'DM_NHANVIEN', schema: 'DM', hdfsLayer: 'L3' },
-  { name: 'DM_TIENTE', schema: 'DM', hdfsLayer: 'L3' },
-  { name: 'AML_GIAODICH_NGHINGO', schema: 'AML', hdfsLayer: 'L3' },
-  { name: 'WALLET_VIEN', schema: 'WALLET', hdfsLayer: 'L3' },
-  // L4 — Integrated
-  { name: 'KH_360_VIEW', schema: 'INTEGRATED', hdfsLayer: 'L4' },
-  { name: 'GD_TONG_HOP', schema: 'INTEGRATED', hdfsLayer: 'L4' },
-  // L5 — Aggregated
-  { name: 'AGG_GD_NGAY', schema: 'AGG', hdfsLayer: 'L5' },
-  { name: 'AGG_KH_THANG', schema: 'AGG', hdfsLayer: 'L5' },
-  // L6 — Consumption / Report
-  { name: 'BAO_CAO_NGAY', schema: 'REPORT', hdfsLayer: 'L6' },
-  { name: 'BC_DOANHTHU_NGAY', schema: 'REPORT', hdfsLayer: 'L6' },
-  { name: 'BC_TONGHOP_THANG', schema: 'REPORT', hdfsLayer: 'L6' },
-  { name: 'KPI_KINHDOANH', schema: 'KPI', hdfsLayer: 'L6' },
-  { name: 'KPI_KHACHHANG', schema: 'KPI', hdfsLayer: 'L6' },
-]
+}> = SQLWF_TABLES.map(t => ({ name: t.name, schema: t.area, hdfsLayer: t.hdfsLayer }))
 
 // Unique schema list từ HDFS registry
 const HDFS_SCHEMAS = Array.from(new Set(HDFS_TABLE_REGISTRY.map(t => t.schema))).sort()
@@ -100,13 +72,13 @@ const emptyThresholds = (): Record<string, { warning: string; critical: string }
 // ── Import/Export helpers ──
 
 const TABLE_TEMPLATE_HEADER = 'Tên bảng,Tag,Loại kết nối,Schema,Danh mục,Chủ sở hữu,Nhóm,W_Completeness,C_Completeness,W_Validity,C_Validity,W_Consistency,C_Consistency,W_Uniqueness,C_Uniqueness,W_Accuracy,C_Accuracy,W_Timeliness,C_Timeliness'
-const TABLE_TEMPLATE_EXAMPLE = 'KH_KHACHHANG,bảng,database,bi_customer_zone,KH,Nguyễn Văn A,Nhóm Khách hàng,90,80,85,70,85,70,95,90,85,70,80,60'
+const TABLE_TEMPLATE_EXAMPLE = 'L2_VTM_MERCHANT,bảng,database,bi_business_zone,Đối tác,Nguyễn Thu Hà,BDA - Thanh toán,95,90,95,90,93,85,98,95,93,85,90,80'
 
 const RULE_TEMPLATE_HEADER = 'Tên bảng,metric_type,dimension,Cột,min,max,pattern,ref_table,ref_column,expression,allowed_values,min_fill_pct,min_pass_pct,granularity,time_column,max_age_hours,sla_time,source_table,source_column,W,C'
 const RULE_TEMPLATE_EXAMPLE = [
-  'KH_KHACHHANG,not_null,completeness,CCCD,,,,,,,,,,,,,,,95,85',
-  'KH_KHACHHANG,format_regex,validity,EMAIL,,,^[\\w.-]+@[\\w.-]+$,,,,,,,,,,,,90,80',
-  'KH_KHACHHANG,value_range,validity,TUOI,18,120,,,,,,,,,,,,,95,90',
+  'L2_VTM_MERCHANT,not_null,completeness,merchant_code,,,,,,,,,,,,,,,100,99.9',
+  'L2_VTM_MERCHANT,format_regex,validity,msisdn,,,^84[35789][0-9]{8}$,,,,,,,,,,,,99.5,98',
+  'L2_VTM_MERCHANT,value_range,validity,mdr_rate,0,3,,,,,,,,,,,,,99.9,99',
 ].join('\n')
 
 function downloadCSV(filename: string, header: string, examples: string) {
@@ -200,23 +172,9 @@ function exportCSV(sources: DataSource[]) {
   a.click(); URL.revokeObjectURL(url)
 }
 
-// ── Mock: cột phổ biến theo prefix tên bảng (demo) ──
-const MOCK_COLUMNS_BY_PREFIX: Record<string, string[]> = {
-  'KH_': ['MA_KH', 'HO_TEN', 'NGAY_SINH', 'GIOI_TINH', 'SO_CMND', 'DIEN_THOAI', 'EMAIL', 'DIA_CHI', 'LOAI_KH', 'TRANG_THAI', 'NGAY_TAO'],
-  'GD_': ['MA_GD', 'MA_TK', 'MA_KH', 'SO_TIEN', 'LOAI_GD', 'NGAY_GD', 'KENH_GD', 'TRANG_THAI', 'MO_TA'],
-  'TK_': ['MA_TK', 'MA_KH', 'LOAI_TK', 'SO_DU', 'TRANG_THAI', 'LAI_SUAT', 'NGAY_MO'],
-  'SP_': ['MA_SP', 'TEN_SP', 'LOAI_SP', 'TRANG_THAI', 'MUC_PHI', 'NGAY_RA_MAT'],
-  'BC_': ['NGAY_BC', 'MA_CN', 'SO_TIEN', 'TRANG_THAI', 'LOAI_BC', 'GIA_TRI'],
-  'DM_': ['MA_DM', 'TEN_DM', 'TRANG_THAI', 'NGAY_CAP_NHAT'],
-  'AML_': ['MA_GD', 'MA_KH', 'SO_TIEN', 'NGAY_GD', 'TRANG_THAI', 'MUC_DO_NGHI_NGO'],
-  'WALLET_': ['MA_VI', 'MA_KH', 'SO_DU', 'TRANG_THAI', 'NGAY_TAO', 'DIEN_THOAI'],
-}
-
+// ── Cột của bảng: lấy từ metadata SQLWF (schema bảng) ──
 function guessColumnsForTable(tableName: string): string[] {
-  for (const [prefix, cols] of Object.entries(MOCK_COLUMNS_BY_PREFIX)) {
-    if (tableName.toUpperCase().startsWith(prefix)) return cols
-  }
-  return ['ID', 'TEN', 'MA_KH', 'SO_TIEN', 'NGAY_TAO', 'TRANG_THAI']
+  return TABLE_COLUMNS[tableName] ?? mockDataSources.find(d => d.tableName === tableName)?.columns ?? []
 }
 
 // ── Match TableProfile cho 1 DataSource ──
@@ -792,17 +750,19 @@ export function DataCatalog() {
       setScanningIds(prev => ({ ...prev, [id]: false }))
       setSources(prev => prev.map(ds => {
         if (ds.id !== id) return ds
-        const score = ds.overallScore > 0 ? ds.overallScore : 72 + Math.floor(Math.random() * 24)
-        const dimScore = () => Math.min(100, score + Math.floor(Math.random() * 10) - 5)
+        const base = ds.dimensionScores
+        const nudge = (v: number) => Math.max(90, Math.min(100, v + Math.round((Math.random() - 0.4) * 2)))
+        const dims = {
+          completeness: nudge(base.completeness), validity: nudge(base.validity), consistency: nudge(base.consistency),
+          uniqueness: nudge(base.uniqueness), accuracy: nudge(base.accuracy), timeliness: nudge(base.timeliness),
+        }
+        const score = Math.round(Object.values(dims).reduce((x, y) => x + y, 0) / 6)
         return {
           ...ds,
           lastProfiled: new Date().toISOString(),
           status: 'active' as const,
           overallScore: score,
-          dimensionScores: {
-            completeness: dimScore(), validity: dimScore(), consistency: dimScore(),
-            uniqueness: dimScore(), accuracy: dimScore(), timeliness: dimScore(),
-          },
+          dimensionScores: dims,
         }
       }))
     }, 2000)
@@ -849,7 +809,7 @@ export function DataCatalog() {
                 }
               }}
               className="flex items-center gap-2 border-purple-200 text-purple-700 hover:bg-purple-50"
-              title="Demo luồng áp mẫu quy tắc tự động cho các bảng đã khai báo"
+              title="Áp mẫu quy tắc tự động cho các bảng đã khai báo"
             >
               <Sparkles className="h-4 w-4" />Gợi ý áp mẫu
             </Button>
@@ -1173,7 +1133,7 @@ export function DataCatalog() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="md:col-span-2">
               <Label className="text-sm font-medium mb-1 block">Tên hiển thị <span className="text-red-500">*</span></Label>
-              <Input placeholder={formModuleType === 'source' ? 'VD: KH_KHACHHANG' : formModuleType === 'report' ? 'VD: BAO_CAO_NGAY' : 'VD: KPI_KINHDOANH'} value={formName} onChange={e => setFormName(e.target.value)} />
+              <Input placeholder={formModuleType === 'source' ? 'VD: L2_VTM_MERCHANT' : formModuleType === 'report' ? 'VD: RPT_VTM_GIAO_DICH_THANG' : 'VD: KPI_VTM_GTGD_THANG'} value={formName} onChange={e => setFormName(e.target.value)} />
             </div>
             <div className="md:col-span-2">
               <Label className="text-sm font-medium mb-1 block">Mô tả</Label>
@@ -1218,7 +1178,7 @@ export function DataCatalog() {
               </div>
               {manualTableInput ? (
                 <Input
-                  placeholder="VD: KH_KHACHHANG"
+                  placeholder="VD: L2_VTM_MERCHANT"
                   value={formTable}
                   onChange={e => {
                     const val = e.target.value

@@ -321,7 +321,7 @@ export interface CascadeConfig {
 }
 
 export type JobType = 'etl'
-export type JobTechnology = 'Spark' | 'Airflow' | 'Python' | 'SSIS' | 'Kafka' | 'Custom'
+export type JobTechnology = 'Spark' | 'SparkSQL' | 'Pentaho' | 'Airflow' | 'Python' | 'SSIS' | 'Kafka' | 'Custom'
 export type JobRunStatus = 'success' | 'failed' | 'partial'
 
 export interface PipelineJob {
@@ -373,6 +373,8 @@ export interface ColumnProfile {
   maxValue?: string
   sampleValues: string[]
   issues: string[]
+  /** Cột không bắt buộc theo nghiệp vụ: tỷ lệ null cao là bình thường */
+  nullable?: boolean
 }
 
 export interface ProfilingResult {

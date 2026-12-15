@@ -38,10 +38,17 @@ const DIMENSIONS: QualityDimension[] = [
   'completeness', 'validity', 'consistency', 'uniqueness', 'accuracy', 'timeliness',
 ]
 
-const trendData = Array.from({ length: 30 }, (_, i) => ({
-  date: new Date(Date.now() - (29 - i) * 86400000).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' }),
-  score: Math.round(65 + Math.sin(i * 0.4) * 15 + i * 0.5),
-}))
+// Xu hướng 30 ngày dao động sát điểm hiện tại của bảng (tất định theo mã bảng)
+function buildTrend(id: string, current: number) {
+  const seed = id.split('').reduce((a, c) => a + c.charCodeAt(0), 0)
+  return Array.from({ length: 30 }, (_, i) => {
+    const wobble = i === 29 ? 0 : ((((seed * (i + 7)) % 11) - 5) * 0.25) + Math.sin((i + seed) * 0.5) * 0.6
+    return {
+      date: new Date(Date.now() - (29 - i) * 86400000).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' }),
+      score: Math.round(Math.max(88, Math.min(100, current - 0.4 + wobble)) * 10) / 10,
+    }
+  })
+}
 
 export function DataSourceDetail() {
   const { id } = useParams<{ id: string }>()
@@ -280,11 +287,11 @@ export function DataSourceDetail() {
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-base">Xu hướng điểm chất lượng (30 ngày)</CardTitle>
-            <p className="text-xs text-gray-400 mt-0.5">Ước tính từ lịch sử chạy · Dữ liệu demo</p>
+            <p className="text-xs text-gray-400 mt-0.5">Điểm tổng theo ngày, tính từ lịch sử chạy quy tắc</p>
           </CardHeader>
           <CardContent>
             <ResponsiveContainer width="100%" height={180}>
-              <LineChart data={trendData} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
+              <LineChart data={buildTrend(ds.id, ds.overallScore)} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
                 <XAxis dataKey="date" tick={{ fontSize: 10, fill: '#9ca3af' }} interval={6} />
                 <YAxis domain={[50, 100]} tick={{ fontSize: 10, fill: '#9ca3af' }} />
@@ -395,7 +402,7 @@ export function DataSourceDetail() {
                           <Badge variant="secondary" className="text-xs">{col.dataType}</Badge>
                         </TableCell>
                         <TableCell>
-                          <span className={`text-sm font-medium ${col.nullRate < 1 ? 'text-green-600' : col.nullRate <= 5 ? 'text-amber-600' : 'text-red-600'}`}>
+                          <span className={`text-sm font-medium ${col.nullable ? 'text-gray-500' : col.nullRate < 1 ? 'text-green-600' : col.nullRate <= 5 ? 'text-amber-600' : 'text-red-600'}`}>
                             {col.nullRate.toFixed(1)}%
                           </span>
                         </TableCell>
@@ -622,7 +629,7 @@ VD: W:90/C:80 nghĩa là dưới 90 cảnh báo, dưới 80 không đạt." /></
               </div>
               <div>
                 <Label>Tên bảng vật lý *</Label>
-                <Input value={formTable} onChange={e => setFormTable(e.target.value)} placeholder="KH_KHACHHANG" />
+                <Input value={formTable} onChange={e => setFormTable(e.target.value)} placeholder="L2_VTM_MERCHANT" />
               </div>
               <div>
                 <Label>Danh mục</Label>

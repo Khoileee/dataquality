@@ -298,7 +298,7 @@ export function PipelinePage() {
         <div className="space-y-4">
           <div>
             <Label>Tên job *</Label>
-            <Input className="mt-1" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="VD: ETL_GD_DAILY" />
+            <Input className="mt-1" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="VD: JOB_L2_VTM_MERCHANT" />
           </div>
           <div>
             <Label>Mô tả</Label>

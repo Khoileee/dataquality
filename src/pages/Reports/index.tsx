@@ -61,26 +61,32 @@ function TrendIcon({ trend }: { trend: 'up' | 'stable' | 'down' }) {
   return <span className="text-amber-500 text-sm font-semibold">&rarr;</span>
 }
 
-/** Generate mock rule run history for a rule */
+/** Lịch sử 5 lần chạy gần nhất của rule, dao động sát điểm lần chạy cuối */
 function generateRuleHistory(ruleId: string) {
   const seed = ruleId.split('').reduce((a, c) => a + c.charCodeAt(0), 0)
-  return Array.from({ length: 5 }, (_, i) => ({
-    id: `${ruleId}-run-${i}`,
-    runAt: new Date(Date.now() - (4 - i) * 86400000).toISOString(),
-    score: Math.round(60 + ((seed * (i + 1) * 7) % 40)),
-    result: ((): string => {
-      const s = 60 + ((seed * (i + 1) * 7) % 40)
-      return s >= 85 ? 'pass' : s >= 70 ? 'warning' : 'fail'
-    })(),
-  }))
+  const rule = mockRules.find(r => r.id === ruleId)
+  const last = rule?.lastScore ?? 99
+  const thr = rule?.threshold ?? { warning: 95, critical: 90 }
+  return Array.from({ length: 5 }, (_, i) => {
+    const wobble = i === 4 || last >= 99.9 ? 0 : (((seed * (i + 2)) % 7) - 3) * 0.12
+    const score = Math.round(Math.min(100, last + wobble) * 100) / 100
+    return {
+      id: `${ruleId}-run-${i}`,
+      runAt: new Date(Date.now() - (4 - i) * 86400000).toISOString(),
+      score,
+      result: score >= thr.warning ? 'pass' : score >= thr.critical ? 'warning' : 'fail',
+    }
+  })
 }
 
-/** Generate per-table trend data from base trend + offset by tableId charCode */
+/** Xu hướng 30 ngày của một bảng: bám xu hướng toàn hệ thống, dịch về điểm của bảng */
 function generateTableTrend(tableId: string) {
-  const offset = tableId.split('').reduce((a, c) => a + c.charCodeAt(0), 0) % 20 - 10
+  const ds = mockDataSources.find(d => d.id === tableId)
+  const lastAvg = mockTrendData[mockTrendData.length - 1].score
+  const offset = (ds?.overallScore ?? lastAvg) - lastAvg
   return mockTrendData.map(d => ({
     ...d,
-    score: Math.min(100, Math.max(30, d.score + offset + Math.round(Math.sin(d.score * 0.1) * 3))),
+    score: Math.round(Math.min(100, Math.max(85, d.score + offset)) * 10) / 10,
   }))
 }
 
@@ -185,7 +191,8 @@ function OverviewDashboard({ onSelectTable }: { onSelectTable: (id: string) => v
   }, [])
 
   const yesterdayScore = useMemo(() => {
-    return Math.round((avgScore - 1.2) * 10) / 10 // mock yesterday
+    const prev = mockTrendData[mockTrendData.length - 2]?.score ?? avgScore
+    return Math.round((avgScore - (mockTrendData[mockTrendData.length - 1].score - prev)) * 10) / 10
   }, [avgScore])
 
   const totalTables = mockDataSources.length

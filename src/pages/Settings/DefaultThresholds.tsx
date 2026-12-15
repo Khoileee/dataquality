@@ -35,12 +35,12 @@ interface ThresholdRow {
 }
 
 const DEFAULTS: ThresholdRow[] = [
-  { dimension: 'completeness', warning: 90, critical: 80 },
-  { dimension: 'validity', warning: 85, critical: 70 },
-  { dimension: 'consistency', warning: 85, critical: 70 },
-  { dimension: 'uniqueness', warning: 95, critical: 90 },
-  { dimension: 'accuracy', warning: 85, critical: 70 },
-  { dimension: 'timeliness', warning: 80, critical: 60 },
+  { dimension: 'completeness', warning: 95, critical: 90 },
+  { dimension: 'validity', warning: 95, critical: 90 },
+  { dimension: 'consistency', warning: 93, critical: 85 },
+  { dimension: 'uniqueness', warning: 98, critical: 95 },
+  { dimension: 'accuracy', warning: 93, critical: 85 },
+  { dimension: 'timeliness', warning: 90, critical: 80 },
 ]
 
 export function DefaultThresholds() {
